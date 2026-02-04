@@ -9,7 +9,7 @@ import com.blogapp.repositories.CommentRepo;
 import com.blogapp.repositories.PostRepo;
 import com.blogapp.repositories.UserRepo;
 import com.blogapp.services.CommentService;
-import org.modelmapper.ModelMapper;
+import com.blogapp.mapper.CommentMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -29,7 +29,7 @@ public class CommentServiceImpl implements CommentService {
     private CommentRepo commentRepo;
 
     @Autowired
-    private ModelMapper modelMapper;
+    private CommentMapper commentMapper;
 
     @Override
     public CommentDto createComment(CommentDto commentDto, Integer postId, Principal principal) {
@@ -40,25 +40,20 @@ public class CommentServiceImpl implements CommentService {
         User user = this.userRepo.findByEmail(username)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", username));
 
-        Comment comment = this.modelMapper.map(commentDto, Comment.class);
-        comment.setUser(user);
-        comment.setPost(post);
+        Comment comment = commentMapper.toEntity(commentDto, post, user);
         Comment savedComment = this.commentRepo.save(comment);
 
-        return this.modelMapper.map(savedComment, CommentDto.class);
+        return commentMapper.toDto(savedComment);
     }
+
 
     @Override
     public List<CommentDto> getCommentsByPost(Integer postId) {
-        Post post = this.postRepo.findById(postId)
-                .orElseThrow(() -> new ResourceNotFoundException("Post", "postId", postId));
+        List<Comment> comments = this.commentRepo.findByPostIdWithUser(postId);
 
-        List<Comment> comments = post.getComments();
-
-        List<CommentDto> commentDtos = comments.stream()
-                .map(comment -> this.modelMapper.map(comment, CommentDto.class))
+        return comments.stream()
+                .map(commentMapper::toDto)
                 .toList();
-        return commentDtos;
     }
 
 

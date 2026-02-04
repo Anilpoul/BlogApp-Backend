@@ -83,6 +83,7 @@ public class SecurityConfig {
                                 "/swagger-ui.html"
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/categories/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/dashboard").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/posts/*/comments").hasRole("USER")
                         .requestMatchers(HttpMethod.GET, "/api/posts/*/comments").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/category/{categoryId}/posts").permitAll()
