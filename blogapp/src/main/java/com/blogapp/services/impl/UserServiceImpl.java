@@ -1,77 +1,69 @@
 package com.blogapp.services.impl;
 
+import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import com.blogapp.exceptions.EmailAlreadyExistsException;
 import com.blogapp.exceptions.ResourceNotFoundException;
 import com.blogapp.models.User;
 import com.blogapp.models.Role;
-import com.blogapp.payloads.UserDto;
+import com.blogapp.payloads.*;
 import com.blogapp.repositories.UserRepo;
-import com.blogapp.security.CustomUserDetailService;
 import com.blogapp.services.UserService;
-import org.modelmapper.ModelMapper;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.core.userdetails.UserDetails;
+import com.blogapp.mapper.BlogMapper;
+import com.blogapp.security.Ownership;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
+@Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
 
-    @Autowired
-    private CustomUserDetailService customUserDetailService;
-
-    @Autowired
-    private UserRepo userRepo;
-
-    @Autowired
-    private ModelMapper modelMapper;
-
-    @Autowired
-    private PasswordEncoder encoder;
+    private final UserRepo userRepo;
+    private final BlogMapper mapper;
+    private final PasswordEncoder encoder;
 
     @Override
-    public UserDto createUser(UserDto userDto) {
-        if (userRepo.findByEmail(userDto.getEmail()).isPresent()) {
-            throw new EmailAlreadyExistsException("User with email '" + userDto.getEmail() + "' already exists.");
+    @Transactional
+    public UserDto createUser(RegisterRequest userDto) {
+        if (userRepo.findByEmail(userDto.email()).isPresent()) {
+            throw new EmailAlreadyExistsException("Email already registered");
         }
 
-        userDto.setPassword(encoder.encode(userDto.getPassword()));
+        User user = new User();
+        user.setEmail(userDto.email());
+        user.setName(userDto.name());
+        user.setAbout(userDto.about());
+        user.setPassword(encoder.encode(userDto.password()));
+        user.setRoles(new java.util.HashSet<>(Set.of(Role.ROLE_USER)));
 
-        if (userDto.getEmail().endsWith("@admin.com")) {
-            userDto.setRoles(Set.of(Role.ROLE_ADMIN));
-        } else {
-            userDto.setRoles(Set.of(Role.ROLE_USER));
-        }
-
-        User user = this.dtoToUser(userDto);
         User savedUser = this.userRepo.save(user);
-        return this.userToDto(savedUser);
+        return mapper.profile(savedUser);
     }
 
     @Override
-    public UserDto updateUser(UserDto userDto, Integer userId) {
+    @Transactional
+    public UserDto updateUser(UpdateUserRequest userDto, Integer userId) {
+        Ownership.requireOwnerOrAdmin(userId);
         User user = this.userRepo.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
 
-        user.setName(userDto.getName());
-        user.setEmail(userDto.getEmail());
+        user.setName(userDto.name());
+        if (!user.getEmail().equals(userDto.email())) user.setSessionVersion(user.getSessionVersion() + 1);
+        user.setEmail(userDto.email());
 
-        if (userDto.getPassword() != null && !userDto.getPassword().isEmpty()) {
-            user.setPassword(encoder.encode(userDto.getPassword()));
+        if (userDto.password() != null && !userDto.password().isEmpty()) {
+            user.setPassword(encoder.encode(userDto.password()));
+            user.setSessionVersion(user.getSessionVersion() + 1);
         }
 
-        user.setAbout(userDto.getAbout());
-
-        if (userDto.getRoles() != null) {
-            user.setRoles(userDto.getRoles());
-        }
+        user.setAbout(userDto.about());
 
         User updatedUser = this.userRepo.save(user);
-        return this.userToDto(updatedUser);
+        return mapper.profile(updatedUser);
     }
 
     @Override
@@ -79,16 +71,17 @@ public class UserServiceImpl implements UserService {
         User user = this.userRepo.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
 
-        return this.userToDto(user);
+        return mapper.profile(user);
     }
 
     @Override
     public List<UserDto> getAllUsers() {
         List<User> users = this.userRepo.findAll();
-        return users.stream().map(this::userToDto).collect(Collectors.toList());
+        return users.stream().map(mapper::profile).collect(Collectors.toList());
     }
 
     @Override
+    @Transactional
     public void deleteUser(Integer userId) {
         User user = this.userRepo.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
@@ -98,19 +91,6 @@ public class UserServiceImpl implements UserService {
     @Override
     public List<UserDto> getUsersByRole(String role) {
         List<User> users = userRepo.findByRoles(Role.valueOf(role.toUpperCase()));
-        return users.stream().map(this::userToDto).collect(Collectors.toList());
-    }
-
-    public User dtoToUser(UserDto userDto) {
-        return this.modelMapper.map(userDto, User.class);
-    }
-
-    public UserDto userToDto(User user) {
-        return this.modelMapper.map(user, UserDto.class);
-    }
-
-    @Override
-    public UserDetails loadUserByUsername(String username) {
-        return customUserDetailService.loadUserByUsername(username); 
+        return users.stream().map(mapper::profile).collect(Collectors.toList());
     }
 }

@@ -1,53 +1,34 @@
 package com.blogapp.controllers;
 
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import com.blogapp.config.AppConstants;
-import com.blogapp.models.User;
 import com.blogapp.payloads.ApiResponse;
 import com.blogapp.payloads.PostDto;
-import com.blogapp.payloads.PostResponse;
-import com.blogapp.repositories.UserRepo;
+import com.blogapp.common.PageResponse;
+import com.blogapp.payloads.PostRequest;
 import com.blogapp.services.FileService;
 import com.blogapp.services.PostService;
-import com.blogapp.services.UserService;
-import com.blogapp.utils.JwtUtil;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.util.StreamUtils;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
-
 import java.io.IOException;
+import org.springframework.web.multipart.MultipartFile;
 import java.io.InputStream;
 import java.util.List;
 
 @RestController
 @RequestMapping("/api")
+@RequiredArgsConstructor
 public class PostController {
 
-    @Autowired
-    private PostService postService;
+    private final PostService postService;
 
-    @Autowired
-    private FileService fileService;
-
-    @Autowired
-    private UserService userService;
-
-    @Autowired
-    private UserRepo userRepo;
-
-    @Autowired
-    private JwtUtil jwtUtil;
-
-    @Value("${project.image}")
-    private String path;
+    private final FileService fileService;
 
     @PostMapping("/user/{userId}/category/{categoryId}/posts")
     public ResponseEntity<PostDto> createPost(
@@ -55,53 +36,20 @@ public class PostController {
             @RequestParam("content") String content,
             @RequestParam(value = "image", required = false) MultipartFile image,
             @PathVariable Integer userId,
-            @PathVariable Integer categoryId,
-            @RequestHeader("Authorization") String authorizationHeader) throws IOException {
-
-        String token = authorizationHeader.replace("Bearer ", "");
-
-        if (jwtUtil.isTokenExpired(token)) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(null);
-        }
-
-        String username = jwtUtil.extractUsername(token);
-        UserDetails userDetails = userService.loadUserByUsername(username);
-
-        if (!jwtUtil.validateToken(token, userDetails)) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(null);
-        }
-
-        User actualUser = userRepo.findByEmail(username)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found"));
-
-        if (!actualUser.getId().equals(userId)) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(null);
-        }
-
-        PostDto postDto = new PostDto();
-        postDto.setPostTitle(postTitle);
-        postDto.setContent(content);
-
-        if (image != null && !image.isEmpty()) {
-            String imageName = this.fileService.uploadImage(path, image);
-            postDto.setImageName(imageName);
-        } else {
-            postDto.setImageName("default.png");
-        }
-
-        PostDto createdPostDto = postService.createPost(postDto, userId, categoryId);
+            @PathVariable Integer categoryId) {
+        var createdPostDto = postService.createPost(new PostRequest(postTitle, content), image, userId, categoryId);
         return new ResponseEntity<>(createdPostDto, HttpStatus.CREATED);
     }
 
     @GetMapping("/category/{categoryId}/posts")
-    public ResponseEntity<PostResponse> getPostByCategory(
+    public ResponseEntity<PageResponse<PostDto>> getPostByCategory(
             @PathVariable Integer categoryId,
             @RequestParam(value = "pageNumber", defaultValue = "0", required = false) Integer pageNumber,
             @RequestParam(value = "pageSize", defaultValue = "10", required = false) Integer pageSize,
             @RequestParam(value = "sortBy", defaultValue = "postId", required = false) String sortBy,
             @RequestParam(value = "sortDir", defaultValue = "asc", required = false) String sortDir
     ) {
-        PostResponse response = this.postService.getPostsByCategory(categoryId, pageNumber, pageSize, sortBy, sortDir);
+        PageResponse<PostDto> response = this.postService.getPostsByCategory(categoryId, pageNumber, pageSize, sortBy, sortDir);
         return new ResponseEntity<>(response, HttpStatus.OK);
     }
 
@@ -112,7 +60,7 @@ public class PostController {
     }
 
     @GetMapping("/posts")
-    public ResponseEntity<PostResponse> getAllPosts(
+    public ResponseEntity<PageResponse<PostDto>> getAllPosts(
             @RequestParam(value = "pageNumber", defaultValue = AppConstants.PAGE_NUMBER, required = false) Integer pageNumber,
             @RequestParam(value = "pageSize", defaultValue = AppConstants.PAGE_SIZE, required = false) Integer pageSize,
             @RequestParam(value = "sortBy", defaultValue = AppConstants.SORT_BY, required = false) String sortBy,
@@ -132,7 +80,7 @@ public class PostController {
     }
 
     @PutMapping("/posts/{postId}")
-    public ResponseEntity<PostDto> updatePost(@RequestBody PostDto postDto, @PathVariable Integer postId){
+    public ResponseEntity<PostDto> updatePost(@Valid @RequestBody PostRequest postDto, @PathVariable Integer postId){
         return new ResponseEntity<>(this.postService.updatePost(postDto, postId), HttpStatus.OK);
     }
 
@@ -145,24 +93,19 @@ public class PostController {
         return ResponseEntity.ok(posts);
     }
 
-
     @PostMapping("/posts/image/upload/{postId}")
     public ResponseEntity<PostDto> uploadFile(@RequestParam MultipartFile image, @PathVariable Integer postId) throws IOException {
-        PostDto postDto = this.postService.getPostById(postId);
-        String fileName = this.fileService.uploadImage(path, image);
-        postDto.setImageName(fileName);
-        PostDto updatedPost = this.postService.updatePost(postDto, postId);
-
-        return new ResponseEntity<>(updatedPost, HttpStatus.OK);
+        return ResponseEntity.ok(postService.replaceImage(postId, image));
     }
 
     @GetMapping(value = "/posts/images/{imageName}")
     public void downloadImage(@PathVariable("imageName") String imageName, HttpServletResponse response) throws IOException {
-        InputStream resource = this.fileService.getResource(path, imageName);
+        try (InputStream resource = fileService.getResource(imageName)) {
 
-        String contentType = imageName.toLowerCase().endsWith(".png") ? MediaType.IMAGE_PNG_VALUE : MediaType.IMAGE_JPEG_VALUE;
-        response.setContentType(contentType);
+            response.setContentType(org.springframework.http.MediaTypeFactory.getMediaType(imageName)
+                    .orElse(MediaType.APPLICATION_OCTET_STREAM).toString());
 
-        StreamUtils.copy(resource, response.getOutputStream());
+            StreamUtils.copy(resource, response.getOutputStream());
+        }
     }
 }

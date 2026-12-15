@@ -1,70 +1,69 @@
 package com.blogapp.services.impl;
 
+import org.springframework.validation.annotation.Validated;
+import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import com.blogapp.exceptions.ResourceNotFoundException;
 import com.blogapp.models.Category;
 import com.blogapp.models.Post;
 import com.blogapp.models.User;
 import com.blogapp.payloads.PostDto;
-import com.blogapp.payloads.PostResponse;
-import com.blogapp.payloads.UserResponseDto;
+import com.blogapp.common.PageResponse;
+import com.blogapp.payloads.PostRequest;
+import com.blogapp.security.Ownership;
+import com.blogapp.services.FileService;
+import org.springframework.web.multipart.MultipartFile;
 import com.blogapp.repositories.CategoryRepo;
 import com.blogapp.repositories.PostRepo;
 import com.blogapp.repositories.UserRepo;
 import com.blogapp.services.PostService;
-import org.modelmapper.ModelMapper;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.blogapp.mapper.BlogMapper;
 import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Value;
-
 import java.util.Date;
 import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
+@Transactional(readOnly = true)
+@Validated
+@RequiredArgsConstructor
 public class PostServiceImpl implements PostService {
 
-    @Autowired
-    private PostRepo postRepo;
+    private final PostRepo postRepo;
 
-    @Autowired
-    private ModelMapper modelMapper;
+    private final BlogMapper mapper;
+    private final FileService files;
 
-    @Autowired
-    private UserRepo userRepo;
+    private final UserRepo userRepo;
 
-    @Autowired
-    private CategoryRepo categoryRepo;
+    private final CategoryRepo categoryRepo;
 
     @Value("${app.image.base-url}")
     private String imageBaseUrl;
 
     private PostDto convertToDtoWithImageUrl(Post post) {
-        PostDto postDto = modelMapper.map(post, PostDto.class);
+        PostDto postDto = mapper.post(post);
         postDto.setImageUrl(imageBaseUrl + post.getImageName());
-
-        UserResponseDto userDto = new UserResponseDto();
-        userDto.setId(post.getUser().getId());
-        userDto.setName(post.getUser().getName());
-        postDto.setUser(userDto);
 
         return postDto;
     }
 
     @Override
-    public PostDto createPost(PostDto postDto, Integer userId, Integer categoryId) {
+    @Transactional
+    public PostDto createPost(PostRequest postDto, MultipartFile image, Integer userId, Integer categoryId) {
+        if (Ownership.current().getId() != userId) throw new org.springframework.security.access.AccessDeniedException("Author mismatch");
         User user = this.userRepo.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "userId", userId));
 
         Category category = this.categoryRepo.findById(categoryId)
                 .orElseThrow(() -> new ResourceNotFoundException("Category", "categoryId", categoryId));
 
-        Post post = this.modelMapper.map(postDto, Post.class);
-
-        if (post.getImageName() == null || post.getImageName().isEmpty()) {
-            post.setImageName("default.png");
-        }
-        
+        Post post = new Post();
+        post.setPostTitle(postDto.postTitle());
+        post.setContent(postDto.content());
+        post.setImageName(image == null || image.isEmpty() ? "default.png" : files.store(image));
         post.setCreationDate(new Date());
         post.setUser(user);
         post.setCategory(category);
@@ -74,45 +73,59 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
-    public PostDto updatePost(PostDto postDto, Integer postId) {
+    @Transactional
+    public PostDto updatePost(PostRequest postDto, Integer postId) {
         Post post = this.postRepo.findById(postId)
                 .orElseThrow(() -> new ResourceNotFoundException("Post", "postId", postId));
 
-        post.setPostTitle(postDto.getPostTitle());
-        post.setContent(postDto.getContent());
+        authorize(post);
+        post.setPostTitle(postDto.postTitle());
+        post.setContent(postDto.content());
 
         Post updatedPost = this.postRepo.save(post);
         return convertToDtoWithImageUrl(updatedPost);
     }
 
     @Override
+    @Transactional
     public void deletePost(Integer postId) {
         Post post = this.postRepo.findById(postId)
                 .orElseThrow(() -> new ResourceNotFoundException("Post", "postId", postId));
+        authorize(post);
+        files.removeAfterCommit(post.getImageName());
         this.postRepo.delete(post);
     }
 
+    private void authorize(Post post) {
+        Ownership.requireOwnerOrAdmin(post.getUser() == null ? null : post.getUser().getId());
+    }
+
     @Override
-    public PostResponse getAllPost(Integer pageNumber, Integer pageSize, String sortBy, String sortDir) {
-        Sort sort = sortDir.equalsIgnoreCase("asc") ? Sort.by(sortBy).ascending() : Sort.by(sortBy).descending();
-        Pageable pageable = PageRequest.of(pageNumber, pageSize, sort);
+    @Transactional
+    public PostDto replaceImage(Integer postId, MultipartFile image) {
+        Post post = postRepo.findById(postId)
+                .orElseThrow(() -> new ResourceNotFoundException("Post", "postId", postId));
+        authorize(post);
+        files.removeAfterCommit(post.getImageName());
+        post.setImageName(files.store(image));
+        return convertToDtoWithImageUrl(post);
+    }
+
+    static Pageable page(int number, int size, String property, String direction) {
+        if (number < 0 || size < 1 || size > 100 || (long) number * size > Integer.MAX_VALUE
+                || !java.util.Set.of("postId", "postTitle", "creationDate").contains(property)) {
+            throw new IllegalArgumentException("Invalid page or sort property");
+        }
+        Sort sort = Sort.by(Sort.Direction.fromString(direction), property);
+        return PageRequest.of(number, size, property.equals("postId") ? sort : sort.and(Sort.by("postId")));
+    }
+
+    @Override
+    public PageResponse<PostDto> getAllPost(Integer pageNumber, Integer pageSize, String sortBy, String sortDir) {
+        Pageable pageable = page(pageNumber, pageSize, sortBy, sortDir);
 
         Page<Post> pagePost = this.postRepo.findAll(pageable);
-        List<Post> posts = pagePost.getContent();
-
-        List<PostDto> postDtos = posts.stream()
-                .map(this::convertToDtoWithImageUrl)
-                .collect(Collectors.toList());
-
-        PostResponse postResponse = new PostResponse();
-        postResponse.setContent(postDtos);
-        postResponse.setPageNumber(pagePost.getNumber());
-        postResponse.setPageSize(pagePost.getSize());
-        postResponse.setTotalPages(pagePost.getTotalPages());
-        postResponse.setTotalElements(pagePost.getTotalElements());
-        postResponse.setLastpage(pagePost.isLast());
-
-        return postResponse;
+        return PageResponse.from(pagePost.map(this::convertToDtoWithImageUrl));
     }
 
     @Override
@@ -123,29 +136,14 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
-    public PostResponse getPostsByCategory(Integer categoryId, Integer pageNumber, Integer pageSize, String sortBy, String sortDir) {
-        Sort sort = sortDir.equalsIgnoreCase("asc") ? Sort.by(sortBy).ascending() : Sort.by(sortBy).descending();
-        Pageable pageable = PageRequest.of(pageNumber, pageSize, sort);
+    public PageResponse<PostDto> getPostsByCategory(Integer categoryId, Integer pageNumber, Integer pageSize, String sortBy, String sortDir) {
+        Pageable pageable = page(pageNumber, pageSize, sortBy, sortDir);
 
         Category category = this.categoryRepo.findById(categoryId)
                 .orElseThrow(() -> new ResourceNotFoundException("Category", "categoryId", categoryId));
 
         Page<Post> pagePosts = this.postRepo.findByCategory(category, pageable);
-        List<Post> posts = pagePosts.getContent();
-
-        List<PostDto> postDtos = posts.stream()
-                .map(this::convertToDtoWithImageUrl)
-                .collect(Collectors.toList());
-
-        PostResponse postResponse = new PostResponse();
-        postResponse.setContent(postDtos);
-        postResponse.setPageNumber(pagePosts.getNumber());
-        postResponse.setPageSize(pagePosts.getSize());
-        postResponse.setTotalPages(pagePosts.getTotalPages());
-        postResponse.setTotalElements(pagePosts.getTotalElements());
-        postResponse.setLastpage(pagePosts.isLast());
-
-        return postResponse;
+        return PageResponse.from(pagePosts.map(this::convertToDtoWithImageUrl));
     }
 
     @Override
@@ -161,11 +159,11 @@ public class PostServiceImpl implements PostService {
 
     @Override
     public Page<PostDto> searchPost(String keyword, int pageNumber, int pageSize) {
-        if (keyword == null || keyword.trim().isEmpty()) {
+        if (keyword == null || keyword.length() > 255 || keyword.trim().isEmpty()) {
             throw new IllegalArgumentException("Keyword must not be empty");
         }
 
-        Pageable pageable = PageRequest.of(pageNumber, pageSize, Sort.by("creationDate").descending());
+        Pageable pageable = page(pageNumber, pageSize, "creationDate", "desc");
 
         Page<Post> postPage = postRepo.findByPostTitleContainingIgnoreCaseOrContentContainingIgnoreCase(
                 keyword.trim(), keyword.trim(), pageable

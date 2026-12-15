@@ -1,13 +1,126 @@
 package com.blogapp;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest
+import java.util.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(properties = {
+        "spring.datasource.url=${TEST_DB_URL}", "spring.datasource.username=${TEST_DB_USER}",
+        "spring.datasource.password=${TEST_DB_PASSWORD}", "project.image=target/test-images",
+        "app.jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="})
+@EnabledIfEnvironmentVariable(named = "TEST_DB_URL", matches = ".+")
+@AutoConfigureMockMvc(printOnlyOnFailure = false, print = org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint.NONE)
 class BlogApplicationTests {
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired JdbcTemplate db;
 
-	@Test
-	void contextLoads() {
-	}
+    private record Account(int id, String bearer) {}
 
+    private Account register(boolean admin) throws Exception {
+        String email = UUID.randomUUID() + "@admin.com";
+        String body = json.writeValueAsString(Map.of("email", email, "name", "Alice",
+                "password", "Good123!", "roles", List.of("ROLE_ADMIN"), "id", 123456));
+        var result = mvc.perform(post("/api/users/register").contentType("application/json").content(body))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.password").doesNotExist())
+                .andExpect(jsonPath("$.roles[0]").value("ROLE_USER")).andReturn();
+        int id = json.readTree(result.getResponse().getContentAsString()).get("id").asInt();
+        assertNotEquals(123456, id);
+        mvc.perform(post("/api/users/register").contentType("application/json").content(body))
+                .andExpect(status().isConflict());
+        if (admin) db.update("update user_roles set roles='ROLE_ADMIN' where user_id=?", id);
+        var login = mvc.perform(post("/api/users/login").contentType("application/json")
+                .content(json.writeValueAsString(Map.of("username", email, "password", "Good123!"))))
+                .andExpect(status().isOk()).andReturn();
+        return new Account(id, "Bearer " + json.readTree(login.getResponse().getContentAsString()).get("token").asText());
+    }
+
+    @Test void contextLoads() throws Exception {
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
+        mvc.perform(get("/api/posts").param("pageSize", "101")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/posts").param("sortBy", "unknown")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/dashboard")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/users/1").header("Authorization", "Bearer malformed"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value(401));
+        mvc.perform(post("/api/users/login").contentType("application/json")
+                .content("{\"username\":\"unknown\",\"password\":\"wrong\"}")).andExpect(status().isUnauthorized());
+    }
+
+    @Test void profileAndLogout() throws Exception {
+        var user = register(false);
+        String body = "{\"name\":\"Jane\",\"email\":\"jane@example.org\",\"roles\":[\"ROLE_ADMIN\"]}";
+        mvc.perform(put("/api/users/0").header("Authorization", user.bearer)
+                .contentType("application/json").content(body)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/dashboard").header("Authorization", user.bearer)).andExpect(status().isForbidden());
+        String email = db.queryForObject("select email from users where id=?", String.class, user.id);
+        mvc.perform(put("/api/users/" + user.id).header("Authorization", user.bearer)
+                .contentType("application/json").content(body.replace("jane@example.org", email)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.roles[0]").value("ROLE_USER"))
+                .andExpect(jsonPath("$.password").doesNotExist());
+        mvc.perform(post("/api/users/logout").header("Authorization", user.bearer)).andExpect(status().isOk());
+        mvc.perform(get("/api/users/" + user.id).header("Authorization", user.bearer))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test void categoryPermissionsAndPostValidation() throws Exception {
+        var user = register(false);
+        var admin = register(true);
+        String body = "{\"categoryTitle\":\"Tutorials\",\"categoryDescription\":\"Tutorials about Java\"}";
+        mvc.perform(post("/api/categories/").header("Authorization", user.bearer)
+                .contentType("application/json").content(body)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/categories/").header("Authorization", admin.bearer)
+                .contentType("application/json").content(body)).andExpect(status().isCreated());
+        mvc.perform(post("/api/user/" + user.id + "/category/0/posts").header("Authorization", user.bearer)
+                .param("postTitle", " ").param("content", "Body")).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/user/" + admin.id + "/category/0/posts").header("Authorization", user.bearer)
+                .param("postTitle", "Title").param("content", "Body")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/posts").param("pageNumber", "-1")).andExpect(status().isBadRequest());
+    }
+
+    @Test void contentOwnershipAndMedia() throws Exception {
+        var admin = register(true);
+        var author = register(false);
+        var other = register(false);
+        mvc.perform(get("/api/dashboard").header("Authorization", admin.bearer)).andExpect(status().isOk());
+        int category = db.queryForObject("insert into categories(title) values ('Java') returning category_id", Integer.class);
+        var created = mvc.perform(post("/api/user/" + author.id + "/category/" + category + "/posts")
+                .header("Authorization", author.bearer).param("postTitle", "Java").param("content", "Hello"))
+                .andExpect(status().isCreated()).andReturn();
+        int id = json.readTree(created.getResponse().getContentAsString()).get("postId").asInt();
+        mvc.perform(delete("/api/posts/" + id).header("Authorization", other.bearer)).andExpect(status().isForbidden());
+        var comment = mvc.perform(post("/api/posts/" + id + "/comments").header("Authorization", author.bearer)
+                .contentType("application/json").content("{\"content\":\"Hello\"}")).andExpect(status().isCreated()).andReturn();
+        int commentId = json.readTree(comment.getResponse().getContentAsString()).get("id").asInt();
+        mvc.perform(delete("/api/comment/" + commentId).header("Authorization", other.bearer)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/posts/" + id)).andExpect(jsonPath("$.comments[0].username").value("Alice"));
+        mvc.perform(get("/api/posts")).andExpect(status().isOk()).andExpect(jsonPath("$.lastpage").exists());
+        mvc.perform(get("/api/posts/search").param("keyword", "Java")).andExpect(status().isOk());
+        mvc.perform(put("/api/posts/" + id).header("Authorization", other.bearer)
+                .contentType("application/json").content("{\"postTitle\":\"Other\",\"content\":\"Body\"}"))
+                .andExpect(status().isForbidden());
+        String url = "/api/posts/image/upload/" + id;
+        mvc.perform(multipart(url).file(new MockMultipartFile("image", "bad.png", "image/png", new byte[]{1}))
+                .header("Authorization", author.bearer)).andExpect(status().isBadRequest());
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, 1), "png", bytes);
+        var image = new MockMultipartFile("image", "a.png", "image/png", bytes.toByteArray());
+        mvc.perform(multipart(url).file(image).header("Authorization", other.bearer)).andExpect(status().isForbidden());
+        mvc.perform(multipart(url).file(image).header("Authorization", author.bearer)).andExpect(status().isOk());
+        String path = "/api/posts/images/" + db.queryForObject("select image_name from post where post_id=?", String.class, id);
+        mvc.perform(get(path)).andExpect(status().isOk());
+        mvc.perform(multipart(url).file(image).header("Authorization", author.bearer)).andExpect(status().isOk());
+        mvc.perform(get(path)).andExpect(status().isNotFound());
+        mvc.perform(delete("/api/posts/" + id).header("Authorization", admin.bearer)).andExpect(status().isOk());
+    }
 }

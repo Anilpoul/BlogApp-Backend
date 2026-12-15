@@ -1,17 +1,18 @@
-package com.blogapp.services;
+package com.blogapp.services.impl;
 
+import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import com.blogapp.repositories.PostRepo;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-
 import java.util.HashMap;
 import java.util.Map;
 
 @Service
+@Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class DashboardService {
 
-    @Autowired
-    private PostRepo postRepository;
+    private final PostRepo postRepository;
 
     public Map<String, Object> getDashboardStats() {
         Map<String, Object> stats = new HashMap<>();
@@ -21,4 +22,3 @@ public class DashboardService {
         return stats;
     }
 }
-

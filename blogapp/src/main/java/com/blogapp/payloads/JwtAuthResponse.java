@@ -1,8 +1,7 @@
 package com.blogapp.payloads;
 
-import lombok.Data;
 
-@Data
+@lombok.Getter
 public class JwtAuthResponse {
     private String message;
     private String token;

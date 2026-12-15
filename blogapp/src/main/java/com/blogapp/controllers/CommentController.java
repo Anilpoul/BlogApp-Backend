@@ -1,28 +1,27 @@
 package com.blogapp.controllers;
 
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import com.blogapp.payloads.CommentRequest;
 import com.blogapp.payloads.ApiResponse;
 import com.blogapp.payloads.CommentDto;
 import com.blogapp.services.CommentService;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
-import java.security.Principal;
 import java.util.List;
 
 @RestController
 @RequestMapping("/api")
+@RequiredArgsConstructor
 public class CommentController {
 
-    @Autowired
-    private CommentService commentService;
+    private final CommentService commentService;
 
     @PostMapping("/posts/{postId}/comments")
-    public ResponseEntity<CommentDto> addComment(@RequestBody CommentDto commentDto,
-                                                 @PathVariable Integer postId,
-                                                 Principal principal) {
-        CommentDto createdComment = this.commentService.createComment(commentDto, postId, principal);
+    public ResponseEntity<CommentDto> addComment(@Valid @RequestBody CommentRequest commentDto,
+                                                 @PathVariable Integer postId) {
+        CommentDto createdComment = this.commentService.createComment(commentDto, postId);
         return new ResponseEntity<>(createdComment, HttpStatus.CREATED);
     }
 
