@@ -28,6 +28,67 @@ class BlogApplicationTests {
 
     private record Account(int id, String bearer) {}
 
+    static final java.util.concurrent.atomic.AtomicInteger modelCalls = new java.util.concurrent.atomic.AtomicInteger();
+    static com.sun.net.httpserver.HttpServer server;
+
+    @org.springframework.test.context.DynamicPropertySource
+    static void localOnly(org.springframework.test.context.DynamicPropertyRegistry props) throws Exception {
+        server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            modelCalls.incrementAndGet();
+            exchange.getRequestBody().readAllBytes();
+            byte[] bytes = """
+                    {"id":"test","object":"chat.completion","created":123,"model":"stub",
+                     "choices":[{"index":0,"message":{"role":"assistant","content":"Proposed title"},"finish_reason":"stop"}],
+                     "usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}
+                    """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type","application/json");
+            exchange.sendResponseHeaders(200,bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        props.add("app.ai.base-url",()->"http://127.0.0.1:"+server.getAddress().getPort());
+        props.add("app.ai.api-key",()->"stub");
+        props.add("app.ai.enabled",()->true);
+        props.add("app.ai.daily-limit",()->2);
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void stopStub() {
+        if (server != null) server.stop(0);
+    }
+
+    @Test void suggestionsRequireConsentAndReserveOnlyOnce() throws Exception {
+        var owner = register(false);
+        var other = register(false);
+        String auth = "Authorization";
+        String path = "/api/ai/writing";
+        String key = UUID.randomUUID().toString();
+        String request = json.writeValueAsString(Map.of("requestId",key,"consent",true,"title","",
+                "task","TITLE","content","Demo","brief",""));
+        mvc.perform(get("/api/ai/status")).andExpect(status().isUnauthorized());
+        mvc.perform(post(path).header(auth,owner.bearer).contentType("application/json")
+                .content(request.replace("true","false"))).andExpect(status().isBadRequest());
+        int before = modelCalls.get();
+        for (int i=0;i<2;i++) {
+            mvc.perform(post(path).header(auth,owner.bearer).contentType("application/json").content(request))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.text").value("Proposed title"))
+                    .andExpect(jsonPath("$.remaining").value(1));
+        }
+        assertEquals(before+1,modelCalls.get());
+        mvc.perform(post(path).header(auth,owner.bearer).contentType("application/json")
+                .content(request.replace("Demo","Changed"))).andExpect(status().isConflict());
+        mvc.perform(get("/api/ai/status").header(auth,other.bearer))
+                .andExpect(jsonPath("$.remaining").value(2)).andExpect(jsonPath("$.history").isEmpty());
+        mvc.perform(get("/api/ai/status").header(auth,owner.bearer)).andExpect(jsonPath("$.history[0].tokens").value(12));
+        for (int code : List.of(200,429)) {
+            mvc.perform(post(path).header(auth,owner.bearer).contentType("application/json")
+                    .content(request.replace(key,UUID.randomUUID().toString()))).andExpect(status().is(code));
+        }
+        assertEquals(before+2,modelCalls.get());
+    }
+
     private Account register(boolean admin, Integer... categories) throws Exception {
         String email = UUID.randomUUID() + "@admin.com";
         String body = json.writeValueAsString(Map.of("email", email, "name", "Alice",

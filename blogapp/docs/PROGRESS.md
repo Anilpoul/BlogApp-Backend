@@ -58,3 +58,7 @@ Liquibase 005 adds reader_categories and saved_posts with cascading cleanup. Reg
 ## 2026-12-17 - Add scheduled publishing, revision recovery and article management
 
 Migration 006 stores UTC release times and title and body revisions. Scheduled drafts become published within a 30 second polling interval while the service is up. React sends the row version and receives 409 for a stale edit. Legacy updates without versions remain supported. Categories with articles cannot be deleted. All 12 Java 21 tests passed on empty and populated PostgreSQL.
+
+## 2026-12-17 - Integrate opt-in Spring AI writing suggestions with quotas and author review
+
+Added Spring AI 1.1.8 and migration 007. Authenticated writing operations require consent, reserve a daily attempt and reuse completed results on retry. Usage and optional cost estimates are private. All 13 Java 21 tests passed with the local stub and PostgreSQL. Real model quality and billing were not tested. A full JVM launch is needed for the new classpath.

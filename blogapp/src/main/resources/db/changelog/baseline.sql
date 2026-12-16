@@ -104,3 +104,18 @@ CREATE TABLE post_revisions (
     saved_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY(post_id, version)
 );
+
+--changeset blogapp:007 dbms:postgresql
+CREATE TABLE ai_requests (
+    user_id integer REFERENCES users(id) ON DELETE CASCADE,
+    request_id uuid,
+    operation varchar(32) NOT NULL,
+    fingerprint char(64) NOT NULL,
+    state varchar(16) NOT NULL CHECK (state IN ('RESERVED','DONE','FAILED')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    result text,
+    tokens integer NOT NULL DEFAULT 0,
+    estimated_usd numeric(14,8),
+    PRIMARY KEY(user_id,request_id)
+);
+CREATE INDEX ai_requests_daily ON ai_requests(user_id,created_at DESC);
