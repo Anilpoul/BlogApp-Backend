@@ -171,6 +171,43 @@ class BlogApplicationTests {
         mvc.perform(get(item).header(auth, reader.bearer)).andExpect(content().string("false"));
     }
 
+    @Autowired com.blogapp.services.PublicationHistory history;
+
+    @Test void schedulingAndRevisionOwnership() throws Exception {
+        var owner = register(false);
+        var admin = register(true);
+        var other = register(false);
+        String auth = "Authorization";
+        int cat = db.queryForObject("insert into categories(title) values ('Schedule') returning category_id", Integer.class);
+        String create = "/api/publication/user/"+owner.id+"/category/"+cat+"/posts";
+        var result = mvc.perform(multipart(create).header(auth,owner.bearer)
+                .param("status","DRAFT").param("visibility","PUBLIC").param("postTitle","Upcoming")
+                .param("content","Original").param("publishAt", java.time.Instant.now().plusSeconds(3600).toString()))
+                .andExpect(status().isCreated()).andReturn();
+        int id = json.readTree(result.getResponse().getContentAsString()).get("postId").asInt();
+        String article = "/api/posts/"+id;
+        String path = "/api/publication/posts/"+id;
+        String log = path+"/revisions";
+        history.publishDue();
+        mvc.perform(get(article)).andExpect(status().isNotFound());
+        db.update("update post set publish_at=now()-interval '1 minute' where post_id=?",id);
+        history.publishDue();
+        mvc.perform(get(article)).andExpect(status().isOk()).andExpect(jsonPath("$.rowVersion").value(1));
+        String change = json.writeValueAsString(Map.of("rowVersion",1,"postTitle","Upcoming","content","New"));
+        mvc.perform(put(path).header(auth,owner.bearer).contentType("application/json").content(change))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rowVersion").value(2));
+        mvc.perform(put(path).header(auth,owner.bearer).contentType("application/json").content(change))
+                .andExpect(status().isConflict());
+        mvc.perform(get(log)).andExpect(status().isUnauthorized());
+        mvc.perform(get(log).header(auth,other.bearer)).andExpect(status().isForbidden());
+        for (var actor : List.of(owner,admin)) {
+            mvc.perform(get(log).header(auth,actor.bearer)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].content").value("Original"));
+        }
+        mvc.perform(delete("/api/categories/"+cat).header(auth,admin.bearer)).andExpect(status().isConflict());
+        mvc.perform(get(article)).andExpect(jsonPath("$.content").value("New"));
+    }
+
     @Test void publicationAccess() throws Exception {
         var owner = register(false);
         var other = register(false);

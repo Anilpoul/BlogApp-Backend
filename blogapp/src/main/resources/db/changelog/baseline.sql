@@ -91,3 +91,16 @@ CREATE TABLE saved_posts (
     PRIMARY KEY (user_id, post_id)
 );
 CREATE INDEX idx_saved_post ON saved_posts(post_id);
+
+--changeset blogapp:006 dbms:postgresql
+ALTER TABLE post ADD COLUMN publish_at timestamptz;
+ALTER TABLE post ADD CONSTRAINT scheduled_drafts CHECK (publish_at IS NULL OR status = 'DRAFT');
+CREATE INDEX idx_due_posts ON post(publish_at) WHERE publish_at IS NOT NULL;
+CREATE TABLE post_revisions (
+    post_id integer REFERENCES post(post_id) ON DELETE CASCADE,
+    version bigint NOT NULL,
+    title varchar(100) NOT NULL,
+    body varchar(10000),
+    saved_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(post_id, version)
+);

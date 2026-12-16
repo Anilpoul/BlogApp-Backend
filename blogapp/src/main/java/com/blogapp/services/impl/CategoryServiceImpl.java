@@ -49,6 +49,9 @@ public class CategoryServiceImpl implements CategoryService {
     public void deleteCategory(Integer categoryId) {
         Category cat = this.categoryRepo.findById(categoryId)
                 .orElseThrow(()-> new ResourceNotFoundException("category "," category Id ", categoryId ));
+        if (!cat.getPosts().isEmpty()) {
+            throw new org.springframework.dao.DataIntegrityViolationException("Category contains articles");
+        }
         this.categoryRepo.delete(cat);
     }
 

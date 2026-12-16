@@ -8,6 +8,7 @@ import lombok.Setter;
 public class CommentDto {
 
     private int id;
+    private Integer userId;
 
     private String content;
 

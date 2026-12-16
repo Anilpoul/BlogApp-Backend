@@ -54,3 +54,7 @@ Normalize CRLF and CR to LF in PostRequest before validation and storage. Edge t
 ## 2026-12-17 - Reader interests and saved articles
 
 Liquibase 005 adds reader_categories and saved_posts with cascading cleanup. Registration and profile edits accept categoryIds. Omitted preferences remain unchanged on edit and an empty set includes all topics. Feed, topic pages and search filter before pagination. The authenticated /api/me/saved list uses the current principal and rechecks publication access independently of interests. All 11 Java 21 tests passed on clean and populated PostgreSQL. Restarted the development API with 005 and verified the public feed and unauthenticated list response.
+
+## 2026-12-17 - Add scheduled publishing, revision recovery and article management
+
+Migration 006 stores UTC release times and title and body revisions. Scheduled drafts become published within a 30 second polling interval while the service is up. React sends the row version and receives 409 for a stale edit. Legacy updates without versions remain supported. Categories with articles cannot be deleted. All 12 Java 21 tests passed on empty and populated PostgreSQL.

@@ -36,6 +36,7 @@ public class PostServiceImpl implements PostService {
 
     private final BlogMapper mapper;
     private final FileService files;
+    private final com.blogapp.services.PublicationHistory history;
 
     private final UserRepo userRepo;
 
@@ -84,11 +85,17 @@ public class PostServiceImpl implements PostService {
                 .orElseThrow(() -> new ResourceNotFoundException("Post", "postId", postId));
 
         authorize(post);
+        if (postDto.rowVersion() != null && postDto.rowVersion() != post.getRowVersion()) {
+            throw new org.springframework.dao.OptimisticLockingFailureException("Article has changed");
+        }
+        if (!postDto.postTitle().equals(post.getPostTitle()) || !postDto.content().equals(post.getContent())) {
+            history.capture(post);
+        }
         applyPublication(post, postDto);
         post.setPostTitle(postDto.postTitle());
         post.setContent(postDto.content());
 
-        Post updatedPost = this.postRepo.save(post);
+        Post updatedPost = this.postRepo.saveAndFlush(post);
         return convertToDtoWithImageUrl(updatedPost);
     }
 
@@ -103,7 +110,13 @@ public class PostServiceImpl implements PostService {
     }
 
     private void applyPublication(Post post, PostRequest request) {
-        if (request.status() != null) post.setStatus(request.status());
+        if (request.publishAt() != null && !"DRAFT".equals(request.status())) {
+            throw new IllegalArgumentException("Schedule a draft");
+        }
+        if (request.status() != null) {
+            post.setPublishAt(request.publishAt());
+            post.setStatus(request.status());
+        }
         if (request.visibility() != null) post.setVisibility(request.visibility());
     }
 
@@ -119,6 +132,7 @@ public class PostServiceImpl implements PostService {
         authorize(post);
         files.removeAfterCommit(post.getImageName());
         post.setImageName(files.store(image));
+        postRepo.flush();
         return convertToDtoWithImageUrl(post);
     }
 

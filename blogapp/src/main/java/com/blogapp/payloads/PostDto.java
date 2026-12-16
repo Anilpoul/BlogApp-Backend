@@ -15,6 +15,8 @@ import java.util.Set;
 public class PostDto {
 
     private Integer postId;
+    private long rowVersion;
+    private java.time.Instant publishAt;
     private String slug;
     private String status;
     private String visibility;

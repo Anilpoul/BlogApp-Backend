@@ -17,6 +17,7 @@ public interface BlogMapper {
     CategoryDto category(Category category);
 
     @Mapping(target = "username", source = "user.name", defaultValue = "Anonymous")
+    @Mapping(target = "userId", source = "user.id")
     CommentDto comment(Comment comment);
 
     @Mapping(target = "imageUrl", ignore = true)

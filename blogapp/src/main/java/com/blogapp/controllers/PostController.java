@@ -29,6 +29,13 @@ public class PostController {
     private final PostService postService;
 
     private final FileService fileService;
+    private final com.blogapp.services.PublicationHistory history;
+
+    @GetMapping("/publication/posts/{id}/revisions")
+    public List<com.blogapp.services.PublicationHistory.Revision> revisions(
+            @PathVariable int id, @RequestParam(defaultValue = "0") int page) {
+        return history.revisions(id, page);
+    }
 
     @PostMapping({"/user/{userId}/category/{categoryId}/posts", "/publication/user/{userId}/category/{categoryId}/posts"})
     public ResponseEntity<PostDto> createPost(
@@ -36,10 +43,11 @@ public class PostController {
             @RequestParam("content") String content,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String visibility,
+            @RequestParam(required = false) java.time.Instant publishAt,
             @RequestParam(value = "image", required = false) MultipartFile image,
             @PathVariable Integer userId,
             @PathVariable Integer categoryId) {
-        var createdPostDto = postService.createPost(new PostRequest(postTitle, content, status, visibility), image, userId, categoryId);
+        var createdPostDto = postService.createPost(new PostRequest(postTitle, content, status, visibility, null, publishAt), image, userId, categoryId);
         return new ResponseEntity<>(createdPostDto, HttpStatus.CREATED);
     }
 

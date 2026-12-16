@@ -19,6 +19,7 @@ public class Post extends AuditedEntity {
 
     @Version
     private long rowVersion;
+    private java.time.Instant publishAt;
 
     @Column(nullable = false, updatable = false, unique = true, length = 150)
     private String slug;
