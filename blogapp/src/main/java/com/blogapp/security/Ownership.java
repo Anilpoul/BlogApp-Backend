@@ -7,6 +7,13 @@ import org.springframework.security.core.context.SecurityContextHolder;
 public final class Ownership {
     private Ownership() {}
 
+    public static boolean canManage(Integer ownerId) {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.isAuthenticated() && auth.getPrincipal() instanceof CustomUserDetails user
+                && (Integer.valueOf(user.getId()).equals(ownerId)
+                || user.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN")));
+    }
+
     public static CustomUserDetails current() {
         var auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !auth.isAuthenticated() || !(auth.getPrincipal() instanceof CustomUserDetails user)) {
@@ -16,9 +23,7 @@ public final class Ownership {
     }
 
     public static void requireOwnerOrAdmin(Integer ownerId) {
-        var user = current();
-        if (!Integer.valueOf(user.getId()).equals(ownerId)
-                && user.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals("ROLE_ADMIN"))) {
+        if (!canManage(ownerId)) {
             throw new AccessDeniedException("Owner or administrator required");
         }
     }

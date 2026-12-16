@@ -42,6 +42,7 @@ class LegacyMigrationTest {
             migration.setChangeLog("classpath:db/changelog/baseline.sql");
             migration.afterPropertiesSet();
         }
+        assertEquals("PUBLISHED:PUBLIC:post-1", sql.queryForObject("select status || ':' || visibility || ':' || slug from post where post_id=1", String.class));
         assertEquals("Keep me", sql.queryForObject("select post_content from post where user_id=17", String.class));
         assertEquals("Saved", sql.queryForObject("select content from comments where post_id=1", String.class));
         assertEquals(0L, sql.queryForObject("select session_version from users where id=17", Long.class));

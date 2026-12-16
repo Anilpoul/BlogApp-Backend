@@ -88,6 +88,46 @@ class BlogApplicationTests {
         mvc.perform(get("/api/posts").param("pageNumber", "-1")).andExpect(status().isBadRequest());
     }
 
+    @Test void publicationAccess() throws Exception {
+        var owner = register(false);
+        var other = register(false);
+        var admin = register(true);
+        int category = db.queryForObject("insert into categories(title) values ('Drafts') returning category_id", Integer.class);
+        String create = "/api/publication/user/" + owner.id + "/category/" + category + "/posts";
+        mvc.perform(post(create).header("Authorization", owner.bearer).param("status", "INVALID")
+                .param("postTitle", "HiddenTest").param("content", "Text")).andExpect(status().isBadRequest());
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, 1), "png", bytes);
+        var result = mvc.perform(multipart(create).file(new MockMultipartFile("image","a.png","image/png",bytes.toByteArray()))
+                .header("Authorization", owner.bearer).param("status","DRAFT")
+                .param("postTitle","HiddenTest").param("content","Text")).andExpect(status().isCreated()).andReturn();
+        var dto = json.readTree(result.getResponse().getContentAsString());
+        String path = "/api/posts/" + dto.get("postId").asInt();
+        String slug = "/api/posts/slug/" + dto.get("slug").asText();
+        String image = "/api/posts/images/" + dto.get("imageName").asText();
+        for (String url : java.util.List.of(path, slug, image, path + "/comments")) {
+            mvc.perform(get(url)).andExpect(status().isNotFound());
+            mvc.perform(get(url).header("Authorization", other.bearer)).andExpect(status().isNotFound());
+            mvc.perform(get(url).header("Authorization", owner.bearer)).andExpect(status().isOk());
+            mvc.perform(get(url).header("Authorization", admin.bearer)).andExpect(status().isOk());
+        }
+        mvc.perform(post(path+"/comments").header("Authorization", other.bearer).contentType("application/json")
+                .content("{\"content\":\"Hi\"}")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/posts/search?keyword=HiddenTest")).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get("/api/category/"+category+"/posts")).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get("/api/posts")).andExpect(jsonPath("$.content[?(@.postTitle == 'HiddenTest')]").isEmpty());
+        String mine = "/api/user/"+owner.id+"/posts";
+        mvc.perform(get(mine).header("Authorization",other.bearer)).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(get(mine).header("Authorization",owner.bearer)).andExpect(jsonPath("$[0].status").value("DRAFT"));
+        for (String visibility : java.util.List.of("PRIVATE","PUBLIC")) {
+            mvc.perform(put("/api/publication/posts/"+dto.get("postId").asInt()).header("Authorization",owner.bearer)
+                    .contentType("application/json").content(json.writeValueAsString(java.util.Map.of(
+                            "postTitle","Renamed","content","Text","status","PUBLISHED","visibility",visibility))))
+                    .andExpect(status().isOk());
+            mvc.perform(get(slug)).andExpect(visibility.equals("PUBLIC") ? status().isOk() : status().isNotFound());
+        }
+        mvc.perform(delete(path).header("Authorization",owner.bearer)).andExpect(status().isOk());
+    }
     @Test void contentOwnershipAndMedia() throws Exception {
         var admin = register(true);
         var author = register(false);

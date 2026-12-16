@@ -30,14 +30,16 @@ public class PostController {
 
     private final FileService fileService;
 
-    @PostMapping("/user/{userId}/category/{categoryId}/posts")
+    @PostMapping({"/user/{userId}/category/{categoryId}/posts", "/publication/user/{userId}/category/{categoryId}/posts"})
     public ResponseEntity<PostDto> createPost(
             @RequestParam("postTitle") String postTitle,
             @RequestParam("content") String content,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String visibility,
             @RequestParam(value = "image", required = false) MultipartFile image,
             @PathVariable Integer userId,
             @PathVariable Integer categoryId) {
-        var createdPostDto = postService.createPost(new PostRequest(postTitle, content), image, userId, categoryId);
+        var createdPostDto = postService.createPost(new PostRequest(postTitle, content, status, visibility), image, userId, categoryId);
         return new ResponseEntity<>(createdPostDto, HttpStatus.CREATED);
     }
 
@@ -79,7 +81,12 @@ public class PostController {
         return new ApiResponse("Post is Deleted Successfully! ", true);
     }
 
-    @PutMapping("/posts/{postId}")
+    @GetMapping("/posts/slug/{slug}")
+    public PostDto bySlug(@PathVariable String slug) {
+        return postService.getPostBySlug(slug);
+    }
+
+    @PutMapping({"/posts/{postId}", "/publication/posts/{postId}"})
     public ResponseEntity<PostDto> updatePost(@Valid @RequestBody PostRequest postDto, @PathVariable Integer postId){
         return new ResponseEntity<>(this.postService.updatePost(postDto, postId), HttpStatus.OK);
     }
@@ -100,6 +107,8 @@ public class PostController {
 
     @GetMapping(value = "/posts/images/{imageName}")
     public void downloadImage(@PathVariable("imageName") String imageName, HttpServletResponse response) throws IOException {
+        postService.checkImageAccess(imageName);
+        response.setHeader("Cache-Control", "private, no-store");
         try (InputStream resource = fileService.getResource(imageName)) {
 
             response.setContentType(org.springframework.http.MediaTypeFactory.getMediaType(imageName)

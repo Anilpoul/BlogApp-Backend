@@ -11,6 +11,7 @@ import com.blogapp.payloads.PostDto;
 import com.blogapp.common.PageResponse;
 import com.blogapp.payloads.PostRequest;
 import com.blogapp.security.Ownership;
+import com.blogapp.security.PostAccess;
 import com.blogapp.services.FileService;
 import org.springframework.web.multipart.MultipartFile;
 import com.blogapp.repositories.CategoryRepo;
@@ -61,6 +62,10 @@ public class PostServiceImpl implements PostService {
                 .orElseThrow(() -> new ResourceNotFoundException("Category", "categoryId", categoryId));
 
         Post post = new Post();
+        String stem = postDto.postTitle().toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+        post.setSlug((stem.isEmpty() ? "post" : stem) + "-" + java.util.UUID.randomUUID());
+        applyPublication(post, postDto);
         post.setPostTitle(postDto.postTitle());
         post.setContent(postDto.content());
         post.setImageName(image == null || image.isEmpty() ? "default.png" : files.store(image));
@@ -79,6 +84,7 @@ public class PostServiceImpl implements PostService {
                 .orElseThrow(() -> new ResourceNotFoundException("Post", "postId", postId));
 
         authorize(post);
+        applyPublication(post, postDto);
         post.setPostTitle(postDto.postTitle());
         post.setContent(postDto.content());
 
@@ -94,6 +100,11 @@ public class PostServiceImpl implements PostService {
         authorize(post);
         files.removeAfterCommit(post.getImageName());
         this.postRepo.delete(post);
+    }
+
+    private void applyPublication(Post post, PostRequest request) {
+        if (request.status() != null) post.setStatus(request.status());
+        if (request.visibility() != null) post.setVisibility(request.visibility());
     }
 
     private void authorize(Post post) {
@@ -124,7 +135,7 @@ public class PostServiceImpl implements PostService {
     public PageResponse<PostDto> getAllPost(Integer pageNumber, Integer pageSize, String sortBy, String sortDir) {
         Pageable pageable = page(pageNumber, pageSize, sortBy, sortDir);
 
-        Page<Post> pagePost = this.postRepo.findAll(pageable);
+        Page<Post> pagePost = this.postRepo.published(pageable);
         return PageResponse.from(pagePost.map(this::convertToDtoWithImageUrl));
     }
 
@@ -132,7 +143,21 @@ public class PostServiceImpl implements PostService {
     public PostDto getPostById(Integer postId) {
         Post post = this.postRepo.findById(postId)
                 .orElseThrow(() -> new ResourceNotFoundException("Post", "postId", postId));
-        return convertToDtoWithImageUrl(post);
+        return convertToDtoWithImageUrl(PostAccess.readable(post));
+    }
+
+    @Override
+    public PostDto getPostBySlug(String slug) {
+        return getPostById(postRepo.findBySlug(slug)
+                .orElseThrow(() -> new ResourceNotFoundException("Post", "slug", slug)).getPostId());
+    }
+
+    @Override
+    public void checkImageAccess(String imageName) {
+        if ("default.png".equals(imageName)) return;
+        var posts = postRepo.findByImageName(imageName);
+        if (posts.isEmpty()) throw new ResourceNotFoundException("Image", "name", imageName);
+        posts.forEach(PostAccess::readable);
     }
 
     @Override
@@ -150,7 +175,7 @@ public class PostServiceImpl implements PostService {
     public List<PostDto> getPostsByUser(Integer userId) {
         User user = this.userRepo.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "userId", userId));
-        List<Post> posts = this.postRepo.findByUser(user);
+        List<Post> posts = Ownership.canManage(userId) ? postRepo.findByUser(user) : postRepo.publishedByUser(user);
 
         return posts.stream()
                 .map(this::convertToDtoWithImageUrl)
@@ -165,9 +190,7 @@ public class PostServiceImpl implements PostService {
 
         Pageable pageable = page(pageNumber, pageSize, "creationDate", "desc");
 
-        Page<Post> postPage = postRepo.findByPostTitleContainingIgnoreCaseOrContentContainingIgnoreCase(
-                keyword.trim(), keyword.trim(), pageable
-        );
+        Page<Post> postPage = postRepo.search(keyword.trim(), pageable);
 
         return postPage.map(this::convertToDtoWithImageUrl);
     }

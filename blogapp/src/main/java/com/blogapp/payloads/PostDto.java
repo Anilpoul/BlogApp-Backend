@@ -15,6 +15,9 @@ import java.util.Set;
 public class PostDto {
 
     private Integer postId;
+    private String slug;
+    private String status;
+    private String visibility;
     private String postTitle;
     private String content;
     private String imageName;

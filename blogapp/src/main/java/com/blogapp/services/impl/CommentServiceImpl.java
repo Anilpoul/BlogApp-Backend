@@ -1,6 +1,7 @@
 package com.blogapp.services.impl;
 
 import com.blogapp.security.Ownership;
+import com.blogapp.security.PostAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
 import com.blogapp.payloads.CommentRequest;
@@ -36,6 +37,7 @@ public class CommentServiceImpl implements CommentService {
         Post post = this.postRepo.findById(postId)
                 .orElseThrow(() -> new ResourceNotFoundException("Post", "postId", postId));
 
+        PostAccess.readable(post);
         User user = userRepo.getReferenceById(Ownership.current().getId());
 
         Comment comment = new Comment();
@@ -49,6 +51,8 @@ public class CommentServiceImpl implements CommentService {
 
     @Override
     public List<CommentDto> getCommentsByPost(Integer postId) {
+        PostAccess.readable(postRepo.findById(postId)
+                .orElseThrow(() -> new ResourceNotFoundException("Post", "postId", postId)));
         List<Comment> comments = this.commentRepo.findByPostIdWithUser(postId);
 
         return comments.stream()
@@ -61,6 +65,7 @@ public class CommentServiceImpl implements CommentService {
     public void deleteComment(Integer commentId) {
         Comment comment = this.commentRepo.findById(commentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Comment", "CommentId", commentId));
+        PostAccess.readable(comment.getPost());
         Ownership.requireOwnerOrAdmin(comment.getUser() == null ? null : comment.getUser().getId());
         this.commentRepo.delete(comment);
     }

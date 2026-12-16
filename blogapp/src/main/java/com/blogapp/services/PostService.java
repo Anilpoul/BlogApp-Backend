@@ -16,6 +16,8 @@ public interface PostService {
     void deletePost(Integer postId);
     PageResponse<PostDto> getAllPost(Integer pageNumber, Integer pageSize, String sortBy, String sortDir);
     PostDto getPostById(Integer postId);
+    PostDto getPostBySlug(String slug);
+    void checkImageAccess(String imageName);
     PageResponse<PostDto> getPostsByCategory(Integer categoryId, Integer pageNumber, Integer pageSize, String sortBy, String sortDir);
     List<PostDto> getPostsByUser(Integer userId);
     Page<PostDto> searchPost(String keyword, int page, int size);

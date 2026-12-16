@@ -67,3 +67,12 @@ CREATE INDEX IF NOT EXISTS idx_post_user_id ON post(user_id);
 CREATE INDEX IF NOT EXISTS idx_comments_post_id ON comments(post_id);
 CREATE INDEX IF NOT EXISTS idx_comments_user_id ON comments(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_roles_user_id ON user_roles(user_id);
+
+--changeset blogapp:004 dbms:postgresql
+ALTER TABLE post ADD COLUMN status varchar(12) NOT NULL DEFAULT 'PUBLISHED' CHECK (status IN ('DRAFT','PUBLISHED'));
+ALTER TABLE post ADD COLUMN visibility varchar(12) NOT NULL DEFAULT 'PUBLIC' CHECK (visibility IN ('PRIVATE','PUBLIC'));
+ALTER TABLE post ADD COLUMN slug varchar(150);
+UPDATE post SET slug = 'post-' || post_id;
+ALTER TABLE post ALTER COLUMN slug SET NOT NULL;
+CREATE UNIQUE INDEX uq_post_slug ON post(slug);
+CREATE INDEX idx_post_media ON post(image_name);

@@ -32,3 +32,13 @@ Added React work to all ten phases. The untracked sibling blog-app had missing r
 Five React tests passed. Build succeeded with html2pdf.js source map and Browserslist warnings. Jest maps Router exports to installed files. The initial redirected database run stalled and its temporary cluster was stopped manually. Updated the isolated runner to copy and invoke the Maven wrapper. All seven Java 21 tests passed including clean and populated PostgreSQL schemas. The cluster stopped successfully.
 
 Next verify both apps together in a browser including revocation and multipart uploads. Finish category management, image replacement and comment deletion. Phase 3 publication and visibility remain pending. Root documentation deletions and IDE files were untouched.
+
+## 2026-12-16 - Phase 3 publication and visibility
+
+Liquibase 004 sets existing articles to public and published with unique post-ID slugs. New slugs survive renames. Legacy create defaults remain public and published. Updates without publication fields retain existing state. The React editor uses separate /api/publication write routes to avoid publishing drafts through older deployments. Deploy the backend first. Older backend versions do not enforce private reads and must not serve traffic after drafts are enabled.
+
+Public lists, search and dashboard totals exclude drafts and private posts. Owners and administrators can access restricted articles through author lists, IDs and slugs, including comments and covers. A shared image requires read access to every associated post. Legacy shared filenames still need reconciliation before media cleanup.
+
+Eight Java 21 tests passed via the wrapper on empty and populated PostgreSQL schemas, including migration replay and anonymous, owner, other user and administrator HTTP access. Applied the migration to the isolated development cluster on 55437 and verified the feed responds. React tests and browser checks are recorded in frontend PROGRESS.md.
+
+Next implement revision history, stale edit detection and scheduling before engagement. Earlier follow-ups for category editing, cover replacement and comment removal remain open.

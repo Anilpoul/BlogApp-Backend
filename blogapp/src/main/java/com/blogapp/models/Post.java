@@ -20,6 +20,19 @@ public class Post extends AuditedEntity {
     @Version
     private long rowVersion;
 
+    @Column(nullable = false, updatable = false, unique = true, length = 150)
+    private String slug;
+
+    @Column(nullable = false, length = 12)
+    private String status = "PUBLISHED";
+
+    @Column(nullable = false, length = 12)
+    private String visibility = "PUBLIC";
+
+    public boolean isDiscoverable() {
+        return "PUBLISHED".equals(status) && "PUBLIC".equals(visibility);
+    }
+
     @Column(name = "post_title", length = 100, nullable = false)
     private String postTitle;
 
