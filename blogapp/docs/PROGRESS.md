@@ -46,3 +46,7 @@ Next implement revision history, stale edit detection and scheduling before enga
 ## Profile editing
 
 Profile updates accept an omitted or unchanged login email and reject replacements by owners and administrators. Name and bio edits preserve the session. Deploy this API before the React profile update. Nine Java 21 tests passed on clean and populated PostgreSQL schemas with the direct runner, including anonymous, owner, non-owner and administrator access.
+
+## 2026-12-17 - Article character limit
+
+Normalize CRLF and CR to LF in PostRequest before validation and storage. Edge textarea insertion confirmed 10,000 characters with 400 newlines serialize to 10,400 in multipart and normalize back exactly. All 10 Java 21 tests passed on clean and populated PostgreSQL, including exact-limit readback and rejection at 10,001.

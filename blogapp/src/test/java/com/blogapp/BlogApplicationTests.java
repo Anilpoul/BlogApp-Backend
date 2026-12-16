@@ -110,6 +110,23 @@ class BlogApplicationTests {
         mvc.perform(get("/api/posts").param("pageNumber", "-1")).andExpect(status().isBadRequest());
     }
 
+    @Test void articleLimitCountsTextareaNewlinesOnce() throws Exception {
+        var owner = register(false);
+        int category = db.queryForObject("insert into categories(title) values ('Limits') returning category_id", Integer.class);
+        String create = "/api/publication/user/" + owner.id + "/category/" + category + "/posts";
+        String text = ("x".repeat(24) + "\n").repeat(400);
+        String multipartText = text.replace("\n", "\r\n");
+        var response = mvc.perform(multipart(create).header("Authorization", owner.bearer)
+                .param("status", "DRAFT").param("postTitle", "Boundary").param("content", multipartText))
+                .andExpect(status().isCreated()).andReturn().getResponse();
+        int id = json.readTree(response.getContentAsString()).get("postId").asInt();
+        mvc.perform(get("/api/posts/" + id).header("Authorization", owner.bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content").value(text));
+        mvc.perform(multipart(create).header("Authorization", owner.bearer)
+                .param("postTitle", "Too long").param("content", multipartText + "x"))
+                .andExpect(status().isBadRequest());
+    }
+
     @Test void publicationAccess() throws Exception {
         var owner = register(false);
         var other = register(false);
