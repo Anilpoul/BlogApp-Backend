@@ -51,9 +51,11 @@ public class UserServiceImpl implements UserService {
         User user = this.userRepo.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
 
+        // Legacy clients may echo the login email, but cannot replace it.
+        if (userDto.email() != null && !user.getEmail().equals(userDto.email())) {
+            throw new IllegalArgumentException("Login email cannot be changed");
+        }
         user.setName(userDto.name());
-        if (!user.getEmail().equals(userDto.email())) user.setSessionVersion(user.getSessionVersion() + 1);
-        user.setEmail(userDto.email());
 
         if (userDto.password() != null && !userDto.password().isEmpty()) {
             user.setPassword(encoder.encode(userDto.password()));

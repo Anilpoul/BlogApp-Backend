@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 public record UpdateUserRequest(
         @NotBlank @Size(max = 100) String name,
-        @NotBlank @Email @Size(max = 255) String email,
+        @Email @Size(max = 255) String email,
         @Size(min = 10, max = 255) String about,
         @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
         @Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@$!%*?&])[A-Za-z\\d@$!%*?&]{8,20}$",

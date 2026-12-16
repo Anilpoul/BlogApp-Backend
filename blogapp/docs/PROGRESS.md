@@ -42,3 +42,7 @@ Public lists, search and dashboard totals exclude drafts and private posts. Owne
 Eight Java 21 tests passed via the wrapper on empty and populated PostgreSQL schemas, including migration replay and anonymous, owner, other user and administrator HTTP access. Applied the migration to the isolated development cluster on 55437 and verified the feed responds. React tests and browser checks are recorded in frontend PROGRESS.md.
 
 Next implement revision history, stale edit detection and scheduling before engagement. Earlier follow-ups for category editing, cover replacement and comment removal remain open.
+
+## Profile editing
+
+Profile updates accept an omitted or unchanged login email and reject replacements by owners and administrators. Name and bio edits preserve the session. Deploy this API before the React profile update. Nine Java 21 tests passed on clean and populated PostgreSQL schemas with the direct runner, including anonymous, owner, non-owner and administrator access.

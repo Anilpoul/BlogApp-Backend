@@ -57,6 +57,28 @@ class BlogApplicationTests {
                 .content("{\"username\":\"unknown\",\"password\":\"wrong\"}")).andExpect(status().isUnauthorized());
     }
 
+    @Test void profileKeepsLoginEmailAndSession() throws Exception {
+        var owner = register(false);
+        var other = register(false);
+        var admin = register(true);
+        String url = "/api/users/" + owner.id;
+        String email = db.queryForObject("select email from users where id=?", String.class, owner.id);
+        String changes = json.writeValueAsString(Map.of("name", "New name", "about", "I write about Java."));
+        mvc.perform(put(url).contentType("application/json").content(changes)).andExpect(status().isUnauthorized());
+        mvc.perform(put(url).header("Authorization", other.bearer).contentType("application/json")
+                .content(changes)).andExpect(status().isForbidden());
+        for (var actor : List.of(owner, admin)) {
+            mvc.perform(put(url).header("Authorization", actor.bearer).contentType("application/json")
+                    .content(json.writeValueAsString(Map.of("name", "Unwanted", "email", "changed@example.org"))))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(get(url).header("Authorization", owner.bearer)).andExpect(jsonPath("$.name").value("Alice"));
+        mvc.perform(put(url).header("Authorization", owner.bearer).contentType("application/json").content(changes))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value(email));
+        mvc.perform(get(url).header("Authorization", owner.bearer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("New name")).andExpect(jsonPath("$.email").value(email))
+                .andExpect(jsonPath("$.about").value("I write about Java."));
+    }
     @Test void profileAndLogout() throws Exception {
         var user = register(false);
         String body = "{\"name\":\"Jane\",\"email\":\"jane@example.org\",\"roles\":[\"ROLE_ADMIN\"]}";
