@@ -61,6 +61,26 @@ public class PostController {
         return new ResponseEntity<>(posts, HttpStatus.OK);
     }
 
+    @GetMapping("/me/saved")
+    public PageResponse<PostDto> saved(@RequestParam(defaultValue = "0") int page) {
+        return postService.saved(page);
+    }
+
+    @GetMapping("/me/saved/{id}")
+    public boolean isSaved(@PathVariable int id) {
+        return postService.isSaved(id);
+    }
+
+    @PutMapping("/me/saved/{id}")
+    public void bookmark(@PathVariable int id) {
+        postService.bookmark(id);
+    }
+
+    @DeleteMapping("/me/saved/{id}")
+    public void unbookmark(@PathVariable int id) {
+        postService.unbookmark(id);
+    }
+
     @GetMapping("/posts")
     public ResponseEntity<PageResponse<PostDto>> getAllPosts(
             @RequestParam(value = "pageNumber", defaultValue = AppConstants.PAGE_NUMBER, required = false) Integer pageNumber,

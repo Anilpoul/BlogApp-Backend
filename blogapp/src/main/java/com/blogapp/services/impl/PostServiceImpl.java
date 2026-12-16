@@ -135,7 +135,7 @@ public class PostServiceImpl implements PostService {
     public PageResponse<PostDto> getAllPost(Integer pageNumber, Integer pageSize, String sortBy, String sortDir) {
         Pageable pageable = page(pageNumber, pageSize, sortBy, sortDir);
 
-        Page<Post> pagePost = this.postRepo.published(pageable);
+        Page<Post> pagePost = this.postRepo.published(Ownership.readerId(), pageable);
         return PageResponse.from(pagePost.map(this::convertToDtoWithImageUrl));
     }
 
@@ -167,7 +167,7 @@ public class PostServiceImpl implements PostService {
         Category category = this.categoryRepo.findById(categoryId)
                 .orElseThrow(() -> new ResourceNotFoundException("Category", "categoryId", categoryId));
 
-        Page<Post> pagePosts = this.postRepo.findByCategory(category, pageable);
+        Page<Post> pagePosts = this.postRepo.findByCategory(category, Ownership.readerId(), pageable);
         return PageResponse.from(pagePosts.map(this::convertToDtoWithImageUrl));
     }
 
@@ -190,8 +190,34 @@ public class PostServiceImpl implements PostService {
 
         Pageable pageable = page(pageNumber, pageSize, "creationDate", "desc");
 
-        Page<Post> postPage = postRepo.search(keyword.trim(), pageable);
+        Page<Post> postPage = postRepo.search(keyword.trim(), Ownership.readerId(), pageable);
 
         return postPage.map(this::convertToDtoWithImageUrl);
+    }
+
+    @Override
+    public PageResponse<PostDto> saved(int number) {
+        var reader = Ownership.current();
+        boolean admin = reader.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+        return PageResponse.from(postRepo.saved(reader.getId(), admin, page(number, 10, "postId", "desc"))
+                .map(this::convertToDtoWithImageUrl));
+    }
+
+    @Override
+    public boolean isSaved(int id) {
+        return postRepo.isSaved(Ownership.current().getId(), id);
+    }
+
+    @Override
+    @Transactional
+    public void bookmark(int id) {
+        getPostById(id);
+        postRepo.bookmark(Ownership.current().getId(), id);
+    }
+
+    @Override
+    @Transactional
+    public void unbookmark(int id) {
+        postRepo.unbookmark(Ownership.current().getId(), id);
     }
 }

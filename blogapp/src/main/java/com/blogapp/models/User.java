@@ -36,6 +36,16 @@ public class User extends AuditedEntity {
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL)
     private List<Comment> comments = new ArrayList<>();
 
+    @ElementCollection
+    @CollectionTable(name = "reader_categories", joinColumns = @JoinColumn(name = "user_id"))
+    @Column(name = "category_id")
+    private Set<Integer> categoryIds = new HashSet<>();
+
+    @ElementCollection
+    @CollectionTable(name = "saved_posts", joinColumns = @JoinColumn(name = "user_id"))
+    @Column(name = "post_id")
+    private Set<Integer> savedPostIds = new HashSet<>();
+
     // Roles mapping
     @ElementCollection(fetch = FetchType.EAGER)
     @Enumerated(EnumType.STRING)

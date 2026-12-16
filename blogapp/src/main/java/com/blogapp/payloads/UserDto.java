@@ -17,4 +17,5 @@ public class UserDto {
     private String about;
 
     private Set<Role> roles;
+    private Set<Integer> categoryIds;
 }

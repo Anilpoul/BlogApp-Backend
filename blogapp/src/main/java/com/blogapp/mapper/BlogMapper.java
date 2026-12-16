@@ -6,7 +6,13 @@ import org.mapstruct.*;
 
 @Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR)
 public interface BlogMapper {
+    @Mapping(target = "categoryIds", expression = "java(readerCategories(user))")
     UserDto profile(User user);
+    default java.util.Set<Integer> readerCategories(User user) {
+        return user.getId().equals(com.blogapp.security.Ownership.readerId())
+                ? java.util.Set.copyOf(user.getCategoryIds()) : null;
+    }
+
     UserResponseDto author(User user);
     CategoryDto category(Category category);
 

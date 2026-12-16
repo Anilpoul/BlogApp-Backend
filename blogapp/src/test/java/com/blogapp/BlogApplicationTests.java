@@ -28,10 +28,10 @@ class BlogApplicationTests {
 
     private record Account(int id, String bearer) {}
 
-    private Account register(boolean admin) throws Exception {
+    private Account register(boolean admin, Integer... categories) throws Exception {
         String email = UUID.randomUUID() + "@admin.com";
         String body = json.writeValueAsString(Map.of("email", email, "name", "Alice",
-                "password", "Good123!", "roles", List.of("ROLE_ADMIN"), "id", 123456));
+                "password", "Good123!", "categoryIds", categories, "roles", List.of("ROLE_ADMIN"), "id", 123456));
         var result = mvc.perform(post("/api/users/register").contentType("application/json").content(body))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.password").doesNotExist())
                 .andExpect(jsonPath("$.roles[0]").value("ROLE_USER")).andReturn();
@@ -125,6 +125,50 @@ class BlogApplicationTests {
         mvc.perform(multipart(create).header("Authorization", owner.bearer)
                 .param("postTitle", "Too long").param("content", multipartText + "x"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test void readerChoicesAndBookmarksArePersonal() throws Exception {
+        int a = db.queryForObject("insert into categories(title) values ('Travel') returning category_id", Integer.class);
+        int b = db.queryForObject("insert into categories(title) values ('Food') returning category_id", Integer.class);
+        var reader = register(false, a);
+        var author = register(false);
+        var admin = register(true);
+        String auth = "Authorization";
+        int id = 0;
+        for (int topic : List.of(a, b)) {
+            var result = mvc.perform(post("/api/user/"+author.id+"/category/"+topic+"/posts")
+                    .header(auth, author.bearer).param("postTitle", "ReaderTest"+topic).param("content", "Story"))
+                    .andExpect(status().isCreated()).andReturn();
+            if (topic == a) id = json.readTree(result.getResponse().getContentAsString()).get("postId").asInt();
+        }
+        String search = "/api/posts/search?keyword=ReaderTest";
+        mvc.perform(get(search)).andExpect(jsonPath("$.totalElements").value(2));
+        mvc.perform(get(search).header(auth, reader.bearer)).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(get("/api/posts").header(auth, reader.bearer))
+                .andExpect(jsonPath("$.totalElements").value(1)).andExpect(jsonPath("$.content[0].postId").value(id));
+        mvc.perform(get("/api/category/"+b+"/posts").header(auth, reader.bearer))
+                .andExpect(jsonPath("$.totalElements").value(0));
+        String list = "/api/me/saved";
+        String item = list+"/"+id;
+        mvc.perform(get(list)).andExpect(status().isUnauthorized());
+        mvc.perform(put(item)).andExpect(status().isUnauthorized());
+        for (int i = 0; i < 2; i++) mvc.perform(put(item).header(auth, reader.bearer)).andExpect(status().isOk());
+        mvc.perform(get(item).header(auth, reader.bearer)).andExpect(content().string("true"));
+        mvc.perform(get(list).header(auth, admin.bearer)).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(delete(item).header(auth, author.bearer)).andExpect(status().isOk());
+        String profile = "/api/users/"+reader.id;
+        mvc.perform(put(profile).header(auth, reader.bearer).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("name","Alice","categoryIds",List.of(b)))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.categoryIds[0]").value(b));
+        mvc.perform(get(search).header(auth, reader.bearer)).andExpect(jsonPath("$.content[0].postTitle").value("ReaderTest"+b));
+        mvc.perform(get(list).header(auth, reader.bearer)).andExpect(jsonPath("$.totalElements").value(1));
+        db.update("update post set visibility='PRIVATE' where post_id=?", id);
+        mvc.perform(get(list).header(auth, reader.bearer)).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(put(item).header(auth, reader.bearer)).andExpect(status().isNotFound());
+        mvc.perform(put(item).header(auth, author.bearer)).andExpect(status().isOk());
+        mvc.perform(get(list).header(auth, author.bearer)).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(delete(item).header(auth, reader.bearer)).andExpect(status().isOk());
+        mvc.perform(get(item).header(auth, reader.bearer)).andExpect(content().string("false"));
     }
 
     @Test void publicationAccess() throws Exception {

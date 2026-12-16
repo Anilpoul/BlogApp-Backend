@@ -76,3 +76,18 @@ UPDATE post SET slug = 'post-' || post_id;
 ALTER TABLE post ALTER COLUMN slug SET NOT NULL;
 CREATE UNIQUE INDEX uq_post_slug ON post(slug);
 CREATE INDEX idx_post_media ON post(image_name);
+
+--changeset blogapp:005 dbms:postgresql
+CREATE TABLE reader_categories (
+    user_id integer REFERENCES users(id) ON DELETE CASCADE,
+    category_id integer REFERENCES categories(category_id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, category_id)
+);
+CREATE INDEX idx_reader_category ON reader_categories(category_id);
+
+CREATE TABLE saved_posts (
+    user_id integer REFERENCES users(id) ON DELETE CASCADE,
+    post_id integer REFERENCES post(post_id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, post_id)
+);
+CREATE INDEX idx_saved_post ON saved_posts(post_id);

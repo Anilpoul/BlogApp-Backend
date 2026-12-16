@@ -14,6 +14,10 @@ public interface PostService {
     PostDto updatePost(PostRequest postDto, Integer postId);
     PostDto replaceImage(Integer postId, MultipartFile image);
     void deletePost(Integer postId);
+    PageResponse<PostDto> saved(int page);
+    boolean isSaved(int id);
+    void bookmark(int id);
+    void unbookmark(int id);
     PageResponse<PostDto> getAllPost(Integer pageNumber, Integer pageSize, String sortBy, String sortDir);
     PostDto getPostById(Integer postId);
     PostDto getPostBySlug(String slug);

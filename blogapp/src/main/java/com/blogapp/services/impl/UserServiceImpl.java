@@ -23,6 +23,16 @@ import java.util.stream.Collectors;
 public class UserServiceImpl implements UserService {
 
     private final UserRepo userRepo;
+    private final com.blogapp.repositories.CategoryRepo categories;
+
+    private void applyCategories(User user, Set<Integer> ids) {
+        if (ids == null) return;
+        if (categories.findAllById(ids).size() != ids.size()) {
+            throw new IllegalArgumentException("Unknown category");
+        }
+        user.getCategoryIds().clear();
+        user.getCategoryIds().addAll(ids);
+    }
     private final BlogMapper mapper;
     private final PasswordEncoder encoder;
 
@@ -34,6 +44,7 @@ public class UserServiceImpl implements UserService {
         }
 
         User user = new User();
+        applyCategories(user, userDto.categoryIds());
         user.setEmail(userDto.email());
         user.setName(userDto.name());
         user.setAbout(userDto.about());
@@ -51,6 +62,7 @@ public class UserServiceImpl implements UserService {
         User user = this.userRepo.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
 
+        applyCategories(user, userDto.categoryIds());
         // Legacy clients may echo the login email, but cannot replace it.
         if (userDto.email() != null && !user.getEmail().equals(userDto.email())) {
             throw new IllegalArgumentException("Login email cannot be changed");

@@ -50,3 +50,7 @@ Profile updates accept an omitted or unchanged login email and reject replacemen
 ## 2026-12-17 - Article character limit
 
 Normalize CRLF and CR to LF in PostRequest before validation and storage. Edge textarea insertion confirmed 10,000 characters with 400 newlines serialize to 10,400 in multipart and normalize back exactly. All 10 Java 21 tests passed on clean and populated PostgreSQL, including exact-limit readback and rejection at 10,001.
+
+## 2026-12-17 - Reader interests and saved articles
+
+Liquibase 005 adds reader_categories and saved_posts with cascading cleanup. Registration and profile edits accept categoryIds. Omitted preferences remain unchanged on edit and an empty set includes all topics. Feed, topic pages and search filter before pagination. The authenticated /api/me/saved list uses the current principal and rechecks publication access independently of interests. All 11 Java 21 tests passed on clean and populated PostgreSQL. Restarted the development API with 005 and verified the public feed and unauthenticated list response.
