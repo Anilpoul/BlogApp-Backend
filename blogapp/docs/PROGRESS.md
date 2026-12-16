@@ -24,3 +24,11 @@ Implemented the following changes in the Maven module.
 2. Run scripts/test-postgres.ps1. Extend tests for concurrent profile updates, media rollback and admin cascade deletion. Existing user/category cascading deletes may leave media orphans. Reconcile shared legacy filenames before automated cleanup. Current optimistic locks cover overlapping transactions only.
 3. Begin Phase 3 with an additive changelog for publication status, visibility and unique slugs. Backfill existing articles as published and public. Enforce visibility consistently on every listing, detail, comment, media and search route before allowing private drafts. Add revision and scheduling tests before engagement features.
 4. Follow IMPLEMENTATION_PLAN.md for Phases 4–10. No AI, Kafka, Redis, vector retrieval, author analytics, Testcontainers, Docker, CI or monitoring stack was introduced in this session.
+
+## 2026-12-16 - React integration for Phases 1 and 2
+
+Added React work to all ten phases. The untracked sibling blog-app had missing route imports and no API service. Connected accounts, paginated feeds, search, plain text publishing with optional cover, editing, deletion, comments and administrator dashboard to the existing contracts. Older unused components remain off the active routes. No API or schema changes.
+
+Five React tests passed. Build succeeded with html2pdf.js source map and Browserslist warnings. Jest maps Router exports to installed files. The initial redirected database run stalled and its temporary cluster was stopped manually. Updated the isolated runner to copy and invoke the Maven wrapper. All seven Java 21 tests passed including clean and populated PostgreSQL schemas. The cluster stopped successfully.
+
+Next verify both apps together in a browser including revocation and multipart uploads. Finish category management, image replacement and comment deletion. Phase 3 publication and visibility remain pending. Root documentation deletions and IDE files were untouched.
