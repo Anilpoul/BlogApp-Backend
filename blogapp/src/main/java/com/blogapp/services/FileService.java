@@ -1,13 +1,10 @@
 package com.blogapp.services;
 
 import org.springframework.web.multipart.MultipartFile;
-
-import javax.imageio.IIOException;
-import java.io.FileNotFoundException;
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.*;
 
 public interface FileService {
-    String uploadImage(String path, MultipartFile file) throws IOException;
-    InputStream getResource(String path , String fileName) throws FileNotFoundException;
+    String store(MultipartFile image);
+    void removeAfterCommit(String name);
+    InputStream getResource(String name) throws IOException;
 }

@@ -1,5 +1,10 @@
 package com.blogapp.services.impl;
 
+import com.blogapp.security.Ownership;
+import com.blogapp.security.PostAccess;
+import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
+import com.blogapp.payloads.CommentRequest;
 import com.blogapp.exceptions.ResourceNotFoundException;
 import com.blogapp.models.Comment;
 import com.blogapp.models.Post;
@@ -9,63 +14,59 @@ import com.blogapp.repositories.CommentRepo;
 import com.blogapp.repositories.PostRepo;
 import com.blogapp.repositories.UserRepo;
 import com.blogapp.services.CommentService;
-import org.modelmapper.ModelMapper;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.blogapp.mapper.BlogMapper;
 import org.springframework.stereotype.Service;
-
-import java.security.Principal;
 import java.util.List;
 
 @Service
+@Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class CommentServiceImpl implements CommentService {
 
-    @Autowired
-    private PostRepo postRepo;
+    private final PostRepo postRepo;
 
-    @Autowired
-    private UserRepo userRepo;
+    private final UserRepo userRepo;
 
-    @Autowired
-    private CommentRepo commentRepo;
+    private final CommentRepo commentRepo;
 
-    @Autowired
-    private ModelMapper modelMapper;
+    private final BlogMapper mapper;
 
     @Override
-    public CommentDto createComment(CommentDto commentDto, Integer postId, Principal principal) {
+    @Transactional
+    public CommentDto createComment(CommentRequest commentDto, Integer postId) {
         Post post = this.postRepo.findById(postId)
                 .orElseThrow(() -> new ResourceNotFoundException("Post", "postId", postId));
 
-        String username = principal.getName();
-        User user = this.userRepo.findByEmail(username)
-                .orElseThrow(() -> new ResourceNotFoundException("User", "email", username));
+        PostAccess.readable(post);
+        User user = userRepo.getReferenceById(Ownership.current().getId());
 
-        Comment comment = this.modelMapper.map(commentDto, Comment.class);
+        Comment comment = new Comment();
         comment.setUser(user);
         comment.setPost(post);
+        comment.setContent(commentDto.content());
         Comment savedComment = this.commentRepo.save(comment);
 
-        return this.modelMapper.map(savedComment, CommentDto.class);
+        return mapper.comment(savedComment);
     }
 
     @Override
     public List<CommentDto> getCommentsByPost(Integer postId) {
-        Post post = this.postRepo.findById(postId)
-                .orElseThrow(() -> new ResourceNotFoundException("Post", "postId", postId));
+        PostAccess.readable(postRepo.findById(postId)
+                .orElseThrow(() -> new ResourceNotFoundException("Post", "postId", postId)));
+        List<Comment> comments = this.commentRepo.findByPostIdWithUser(postId);
 
-        List<Comment> comments = post.getComments();
-
-        List<CommentDto> commentDtos = comments.stream()
-                .map(comment -> this.modelMapper.map(comment, CommentDto.class))
+        return comments.stream()
+                .map(mapper::comment)
                 .toList();
-        return commentDtos;
     }
 
-
     @Override
+    @Transactional
     public void deleteComment(Integer commentId) {
         Comment comment = this.commentRepo.findById(commentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Comment", "CommentId", commentId));
+        PostAccess.readable(comment.getPost());
+        Ownership.requireOwnerOrAdmin(comment.getUser() == null ? null : comment.getUser().getId());
         this.commentRepo.delete(comment);
     }
 }

@@ -1,48 +1,57 @@
 package com.blogapp.services.impl;
 
+import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
+import com.blogapp.payloads.CategoryRequest;
 import com.blogapp.exceptions.ResourceNotFoundException;
 import com.blogapp.models.Category;
 import com.blogapp.payloads.CategoryDto;
 import com.blogapp.repositories.CategoryRepo;
 import com.blogapp.services.CategoryService;
-import org.modelmapper.ModelMapper;
-import org.springframework.beans.factory.annotation.Autowired;
+import com.blogapp.mapper.BlogMapper;
 import org.springframework.stereotype.Service;
-
 import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
+@Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class CategoryServiceImpl implements CategoryService {
-    @Autowired
-    private CategoryRepo categoryRepo;
+    private final CategoryRepo categoryRepo;
 
-    @Autowired
-    private ModelMapper modelMapper;
+    private final BlogMapper mapper;
 
     @Override
-    public CategoryDto createCategory(CategoryDto categoryDto) {
-        Category cat = this.modelMapper.map(categoryDto, Category.class);
+    @Transactional
+    public CategoryDto createCategory(CategoryRequest categoryDto) {
+        Category cat = new Category();
+        cat.setCategoryTitle(categoryDto.categoryTitle());
+        cat.setCategoryDescription(categoryDto.categoryDescription());
         Category addedCategory = this.categoryRepo.save(cat);
-        return this.modelMapper.map(addedCategory, CategoryDto.class);
+        return mapper.category(addedCategory);
     }
 
     @Override
-    public CategoryDto updateCategory(CategoryDto categoryDto, Integer categoryId) {
+    @Transactional
+    public CategoryDto updateCategory(CategoryRequest categoryDto, Integer categoryId) {
         Category cat = this.categoryRepo.findById(categoryId)
                 .orElseThrow(()-> new ResourceNotFoundException("category "," category Id ", categoryId ));
 
-        cat.setCategoryTitle(categoryDto.getCategoryTitle());
-        cat.setCategoryDescription(categoryDto.getCategoryDescription());
+        cat.setCategoryTitle(categoryDto.categoryTitle());
+        cat.setCategoryDescription(categoryDto.categoryDescription());
 
         Category updatedCategory = this.categoryRepo.save(cat);
-        return this.modelMapper.map(updatedCategory, categoryDto.getClass());
+        return mapper.category(updatedCategory);
     }
 
     @Override
+    @Transactional
     public void deleteCategory(Integer categoryId) {
         Category cat = this.categoryRepo.findById(categoryId)
                 .orElseThrow(()-> new ResourceNotFoundException("category "," category Id ", categoryId ));
+        if (!cat.getPosts().isEmpty()) {
+            throw new org.springframework.dao.DataIntegrityViolationException("Category contains articles");
+        }
         this.categoryRepo.delete(cat);
     }
 
@@ -50,12 +59,12 @@ public class CategoryServiceImpl implements CategoryService {
     public CategoryDto getCategory(Integer categoryId) {
         Category cat = this.categoryRepo.findById(categoryId)
                 .orElseThrow(()-> new ResourceNotFoundException("category "," category Id ", categoryId ));
-        return this.modelMapper.map(cat,CategoryDto.class);
+        return mapper.category(cat);
     }
 
     @Override
     public List<CategoryDto> getAllCategories() {
         List<Category> categories = this.categoryRepo.findAll();
-        return categories.stream().map((cat)-> this.modelMapper.map(cat, CategoryDto.class)).collect(Collectors.toList());
+        return categories.stream().map((cat)-> mapper.category(cat)).collect(Collectors.toList());
     }
 }

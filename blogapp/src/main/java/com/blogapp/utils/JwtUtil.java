@@ -1,83 +1,53 @@
 package com.blogapp.utils;
 
-
 import com.blogapp.models.CustomUserDetails;
+import com.blogapp.repositories.UserRepo;
+import com.blogapp.security.Ownership;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
-
-import java.security.Key;
+import org.springframework.transaction.annotation.Transactional;
+import javax.crypto.SecretKey;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
 
 @Component
 public class JwtUtil {
+    private final SecretKey key;
+    private final Duration ttl;
+    private final UserRepo users;
 
-    private static final String SECRET_KEY = "VO6PUZTSAQxedzHLvhYE9C1MGN/tgYmYrfVsNNbufjs=";
-    private static final long EXPIRATION_TIME = 1000 * 60 * 30;
-
-    private Key getSigningKey() {
-        byte[] keyBytes = Base64.getDecoder().decode(SECRET_KEY);
-
-        if (keyBytes.length < 32) {
-            throw new RuntimeException("Invalid JWT secret key. Must be at least 32 bytes long.");
-        }
-
-        return Keys.hmacShaKeyFor(keyBytes);
+    public JwtUtil(@Value("${app.jwt.secret}") String secret,
+                   @Value("${app.jwt.ttl}") Duration ttl, UserRepo users) {
+        key = Keys.hmacShaKeyFor(Base64.getDecoder().decode(secret));
+        if (ttl.isNegative() || ttl.isZero()) throw new IllegalArgumentException("Invalid JWT lifetime");
+        this.ttl = ttl;
+        this.users = users;
     }
 
-
-    public String generateToken(UserDetails userDetails) {
-        Map<String, Object> claims = new HashMap<>();
-
-        if (userDetails instanceof CustomUserDetails) {
-            CustomUserDetails customUser = (CustomUserDetails) userDetails;
-            claims.put("userId", customUser.getId());
-            claims.put("role", customUser.getAuthorities().toString());
-        }
-
-        return Jwts.builder()
-                .setClaims(claims)
-                .setSubject(userDetails.getUsername())
-                .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + EXPIRATION_TIME))
-                .signWith(getSigningKey(), SignatureAlgorithm.HS256)
-                .compact();
+    public String generateToken(UserDetails details) {
+        var user = (CustomUserDetails) details;
+        Instant now = Instant.now();
+        return Jwts.builder().setId(UUID.randomUUID().toString())
+                .setSubject(user.getUsername()).claim("userId", user.getId())
+                .claim("role", user.getAuthorities().toString()).claim("session", user.sessionVersion())
+                .setIssuedAt(Date.from(now)).setExpiration(Date.from(now.plus(ttl)))
+                .signWith(key, SignatureAlgorithm.HS256).compact();
     }
 
-
-    public String extractUsername(String token) {
-        return extractClaim(token, Claims::getSubject);
+    public Claims parse(String token) {
+        Claims claims = Jwts.parserBuilder().setSigningKey(key).build().parseClaimsJws(token).getBody();
+        if (claims.getExpiration() == null || claims.getSubject() == null
+                || !claims.getExpiration().after(new Date())) throw new JwtException("Invalid token");
+        return claims;
     }
 
-    public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
-        final Claims claims = extractAllClaims(token);
-        return claimsResolver.apply(claims);
+    @Transactional
+    public void logout() {
+        var user = users.findById(Ownership.current().getId()).orElseThrow();
+        user.setSessionVersion(user.getSessionVersion() + 1);
     }
-
-    private Claims extractAllClaims(String token){
-        return Jwts.parserBuilder()
-                .setSigningKey(getSigningKey())
-                .build()
-                .parseClaimsJws(token)
-                .getBody();
-    }
-
-    public boolean validateToken(String token, UserDetails userDetails) {
-        return extractUsername(token).equals(userDetails.getUsername()) && !isTokenExpired(token);
-    }
-
-    public boolean isTokenExpired(String token) {
-        return extractClaim(token, Claims::getExpiration).before(new Date());
-    }
-
-    private Set<String> invalidatedTokens = ConcurrentHashMap.newKeySet();
-
-    public void invalidateToken(String token) {
-        invalidatedTokens.add(token);
-    }
-
-
 }

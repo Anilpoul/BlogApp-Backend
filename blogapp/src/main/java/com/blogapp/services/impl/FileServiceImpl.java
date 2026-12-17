@@ -1,46 +1,95 @@
 package com.blogapp.services.impl;
 
 import com.blogapp.services.FileService;
+import com.blogapp.exceptions.ResourceNotFoundException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.*;
 import org.springframework.web.multipart.MultipartFile;
-
+import javax.imageio.ImageIO;
 import java.io.*;
-import java.nio.file.Files;
-import java.nio.file.Paths;
-import java.util.UUID;
+import java.nio.file.*;
+import java.util.*;
 
 @Service
+@lombok.extern.slf4j.Slf4j
 public class FileServiceImpl implements FileService {
-    @Override
-    public String uploadImage(String path, MultipartFile file) throws IOException {
+    private final Path root;
 
-        String contentType = file.getContentType();
-        if (contentType == null || !contentType.startsWith("image/")) {
-            throw new IllegalArgumentException("Only image files are allowed to upload!");
-        }
-
-        String name = file.getOriginalFilename();
-
-        String randomID = UUID.randomUUID().toString();
-        String fileExtension = name.substring(name.lastIndexOf("."));
-        String fileName = randomID.concat(fileExtension);
-
-        String filePath = path + File.separator + fileName;
-
-        File f = new File(path);
-        if (!f.exists()) {
-            f.mkdir();
-        }
-
-        Files.copy(file.getInputStream(), Paths.get(filePath));
-        return fileName;
+    public FileServiceImpl(@Value("${project.image}") String directory) {
+        root = Path.of(directory).toAbsolutePath().normalize();
     }
 
     @Override
-    public InputStream getResource(String path, String fileName) throws FileNotFoundException {
-        String fullPath = path+ File.separator+ fileName;
-        InputStream is = new FileInputStream(fullPath);
+    public String store(MultipartFile image) {
+        if (image.isEmpty() || image.getSize() > 10 * 1024 * 1024) throw invalid();
+        try (var input = image.getInputStream(); var stream = ImageIO.createImageInputStream(input)) {
+            var readers = ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) throw invalid();
+            var reader = readers.next();
+            try {
+                reader.setInput(stream);
+                String format = reader.getFormatName().toLowerCase(Locale.ROOT);
+                if (!Set.of("jpeg", "png").contains(format)
+                        || !("image/" + format).equalsIgnoreCase(image.getContentType())
+                        || (long) reader.getWidth(0) * reader.getHeight(0) > 12_000_000) throw invalid();
+                var decoded = reader.read(0);
+                Files.createDirectories(root);
+                String name = UUID.randomUUID() + "." + format;
+                Path file = root.resolve(name);
+                var created = Files.newOutputStream(file, StandardOpenOption.CREATE_NEW);
+                try (var output = created) {
+                    if (!ImageIO.write(decoded, format, output)) throw invalid();
+                    cleanup(file, TransactionSynchronization.STATUS_ROLLED_BACK);
+                } catch (Exception ex) {
+                    delete(file);
+                    throw ex;
+                }
+                return name;
+            } finally {
+                reader.dispose();
+            }
+        } catch (javax.imageio.IIOException e) {
+            throw invalid();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 
-        return is;
+    private IllegalArgumentException invalid() {
+        return new IllegalArgumentException("Invalid JPEG or PNG");
+    }
+
+    @Override
+    public InputStream getResource(String name) throws IOException {
+        Path file = root.resolve(name).normalize();
+        if (!name.matches("(?i)[a-z0-9_-]+[.](png|jpe?g|gif|webp)")
+                || !root.equals(file.getParent()) || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+            throw new ResourceNotFoundException("Image", "name", name);
+        }
+        return Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    @Override
+    public void removeAfterCommit(String name) {
+        if (name != null && name.matches("(?i)[a-f0-9-]{36}[.](png|jpe?g|gif|webp)")) {
+            cleanup(root.resolve(name), TransactionSynchronization.STATUS_COMMITTED);
+        }
+    }
+
+    private void cleanup(Path file, int expected) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCompletion(int status) {
+                if (status == expected) delete(file);
+            }
+        });
+    }
+
+    private void delete(Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException ex) {
+            log.warn("Media cleanup failed for {}", file.getFileName());
+        }
     }
 }

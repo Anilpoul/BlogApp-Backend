@@ -1,0 +1,7 @@
+/target/
+/blogapp/images/
+.env
+.env.*
+!.env.example
+*.log
+.idea/
