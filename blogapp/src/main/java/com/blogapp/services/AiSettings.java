@@ -23,6 +23,14 @@ public class AiSettings {
     @PositiveOrZero
     private BigDecimal usdPerMillionTokens;
     private String imageModel;
+    @Size(max=180)
+    private String embeddingModel;
+    @PositiveOrZero
+    private BigDecimal usdPerMillionEmbeddingTokens;
+
+    public boolean embeddingsEnabled() {
+        return enabled && embeddingModel != null && !embeddingModel.isBlank();
+    }
     @PositiveOrZero
     private BigDecimal usdPerImage;
 }

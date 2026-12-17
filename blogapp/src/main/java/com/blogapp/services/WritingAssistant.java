@@ -46,7 +46,7 @@ public class WritingAssistant {
     }
     public record Suggestion(String text, int remaining) {}
     public record Status(boolean enabled, String provider, String model, int remaining, int dailyLimit,
-                         boolean images, List<AiLedger.Entry> history) {}
+                         boolean images, boolean embeddings, List<AiLedger.Entry> history) {}
 
     public WritingAssistant(AiSettings config, AiLedger ledger) {
         this.config = config;
@@ -84,7 +84,7 @@ public class WritingAssistant {
         int user = Ownership.current().getId();
         return new Status(model!=null, model==null ? "" : URI.create(config.getBaseUrl()).getHost(),
                 model==null ? "" : config.getModel(), ledger.remaining(user),config.getDailyLimit(),
-                model!=null && config.getImageModel()!=null && !config.getImageModel().isBlank(),ledger.recent(user));
+                model!=null && config.getImageModel()!=null && !config.getImageModel().isBlank(),config.embeddingsEnabled(),ledger.recent(user));
     }
 
     public Suggestion suggest(Request request) {

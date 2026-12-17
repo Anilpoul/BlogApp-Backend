@@ -66,3 +66,7 @@ Added Spring AI 1.1.8 and migration 007. Authenticated writing operations requir
 ## 2026-12-17 - Queue private AI cover previews with explicit attachment and expiry
 
 Migration 008 queues cover jobs for saved posts. APP_AI_IMAGEMODEL enables generation with an enabled provider supporting base64 images at /v1/images/generations. Briefs are cleared after processing and previews expire in an hour. Attachment checks ownership, requester and article version. 14 Java tests passed with the local HTTP stub and isolated PostgreSQL. No paid calls or live deployment. Remaining work includes vector search, recommendations, grounded chat and author analytics.
+
+## 2026-12-17 - Add personalized discovery, hybrid search and article chat with verified citation numbers
+
+Migration 009 stores opt-in article vectors. All 15 tests passed with Java 21, clean and populated PostgreSQL and a local HTTP stub. Isolated pgvector SQL and the native array fallback passed. Provider relevance was not tested. See AI_INTEGRATION.md for configuration. Next is Phase 8 reading sessions and author analytics.

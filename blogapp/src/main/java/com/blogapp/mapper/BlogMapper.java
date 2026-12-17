@@ -22,4 +22,6 @@ public interface BlogMapper {
 
     @Mapping(target = "imageUrl", ignore = true)
     PostDto post(Post post);
+
+    DiscoveryResult discovery(com.blogapp.services.DiscoveryStore.Source source);
 }

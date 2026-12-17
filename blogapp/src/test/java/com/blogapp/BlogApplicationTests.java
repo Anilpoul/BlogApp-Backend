@@ -36,12 +36,15 @@ class BlogApplicationTests {
         server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
         server.createContext("/v1/chat/completions", exchange -> {
             modelCalls.incrementAndGet();
-            exchange.getRequestBody().readAllBytes();
+            String prompt=new String(exchange.getRequestBody().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+            String answer=prompt.contains("provided excerpts") ? "Explanation [1]" : "Proposed title";
+            if (prompt.contains("invalid citation")) answer="Bad reference [9]";
+            if (prompt.contains("follow-up example")) answer="Follow-up answer [1]";
             byte[] bytes = """
                     {"id":"test","object":"chat.completion","created":123,"model":"stub",
-                     "choices":[{"index":0,"message":{"role":"assistant","content":"Proposed title"},"finish_reason":"stop"}],
+                     "choices":[{"index":0,"message":{"role":"assistant","content":"%s"},"finish_reason":"stop"}],
                      "usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}
-                    """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    """.formatted(answer).getBytes(java.nio.charset.StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type","application/json");
             exchange.sendResponseHeaders(200,bytes.length);
             exchange.getResponseBody().write(bytes);
@@ -57,6 +60,21 @@ class BlogApplicationTests {
             exchange.getResponseBody().write(response);
             exchange.close();
         });
+        server.createContext("/v1/embeddings", exchange -> {
+            var mapper=new ObjectMapper();
+            var input=mapper.readTree(exchange.getRequestBody()).get("input");
+            List<Object> data=new ArrayList<>();
+            for(int i=0;i<input.size();i++) {
+                data.add(Map.of("index",i,"embedding",input.get(i).asText().contains("noise") ?
+                        List.of(0,1) : List.of(1,0)));
+            }
+            byte[] response=mapper.writeValueAsBytes(Map.of("data",data,"usage",Map.of("total_tokens",8)));
+            exchange.getResponseHeaders().add("Content-Type","application/json");
+            exchange.sendResponseHeaders(200,response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+        props.add("app.ai.embedding-model",()->"test-vectors");
         props.add("app.ai.image-model",()->"stub-image");
         props.add("app.cover-delay-ms",()->3600000);
         server.start();
@@ -81,7 +99,7 @@ class BlogApplicationTests {
                 "task","TITLE","content","Demo","brief",""));
         mvc.perform(get("/api/ai/status")).andExpect(status().isUnauthorized());
         mvc.perform(post(path).header(auth,owner.bearer).contentType("application/json")
-                .content(request.replace("true","false"))).andExpect(status().isBadRequest());
+                .content(request.replace("\"consent\":true","\"consent\":false"))).andExpect(status().isBadRequest());
         int before = modelCalls.get();
         for (int i=0;i<2;i++) {
             mvc.perform(post(path).header(auth,owner.bearer).contentType("application/json").content(request))
@@ -247,6 +265,71 @@ class BlogApplicationTests {
     @Autowired com.blogapp.services.PublicationHistory history;
 
     @Autowired com.blogapp.services.CoverWorker worker;
+
+    @Test void discoveryFiltersVisibilityAndReusesSearchEmbeddingForChat() throws Exception {
+        int cat=db.queryForObject("insert into categories(title) values ('Discovery') returning category_id",Integer.class);
+        int alt=db.queryForObject("insert into categories(title) values ('Alternate') returning category_id",Integer.class);
+        var owner=register(false);
+        var reader=register(false,cat);
+        var admin=register(true);
+        String root="/api/discovery/";
+        String auth="Authorization";
+        int id=0;
+        for (String title:List.of("VectorStory","noise","OtherTopic","HiddenStory")) {
+            int topic=title.equals("OtherTopic") ? alt : cat;
+            var result=mvc.perform(post("/api/user/"+owner.id+"/category/"+topic+"/posts").header(auth,owner.bearer)
+                    .param("postTitle",title).param("content",title.equals("VectorStory") ?
+                            "noise ".repeat(266)+"and glacier" : "glacier").param("status",title.equals("HiddenStory")?"DRAFT":"PUBLISHED"))
+                    .andExpect(status().isCreated()).andReturn();
+            int postId=json.readTree(result.getResponse().getContentAsString()).get("postId").asInt();
+            String url=root+"articles/"+postId+"/index";
+            String payload=json.writeValueAsString(Map.of("requestId",UUID.randomUUID(),"consent",true));
+            if (title.equals("VectorStory")) {
+                id=postId;
+                mvc.perform(post(url).header(auth,reader.bearer).contentType("application/json").content(payload))
+                        .andExpect(status().isForbidden());
+            }
+            if (!title.equals("OtherTopic")) {
+                mvc.perform(post(url).header(auth,title.equals("noise")?admin.bearer:owner.bearer)
+                        .contentType("application/json").content(payload))
+                        .andExpect(status().is(title.equals("HiddenStory")?404:204));
+            }
+        }
+        mvc.perform(get(root+"recommendations")).andExpect(status().isUnauthorized());
+        mvc.perform(get(root+"recommendations").header(auth,reader.bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(post(root+"search").header(auth,reader.bearer).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("query","glaciers"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        String request=json.writeValueAsString(Map.of("requestId",UUID.randomUUID(),"consent",true,
+                "semantic",true,"answerId",UUID.randomUUID(),"query","iceberg"));
+        mvc.perform(post(root+"search").header(auth,reader.bearer).contentType("application/json")
+                .content(request.replace("\"consent\":true","\"consent\":false"))).andExpect(status().isBadRequest());
+        mvc.perform(post(root+"search").header(auth,reader.bearer).contentType("application/json").content(request))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].postId").value(id));
+        mvc.perform(post(root+"ask").header(auth,reader.bearer).contentType("application/json").content(request))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.answer").value("Explanation [1]"))
+                .andExpect(jsonPath("$.sources[0].postId").value(id));
+        var chatReader=register(false,cat);
+        for (String follow : List.of("follow-up example","invalid citation")) {
+            String question=json.writeValueAsString(Map.of("query","glacier","consent",true,
+                    "answerId",UUID.randomUUID(),"followUps",List.of(follow)));
+            var reply=mvc.perform(post(root+"ask").header(auth,chatReader.bearer)
+                    .contentType("application/json").content(question));
+            if (follow.startsWith("invalid")) reply.andExpect(status().isBadGateway());
+            else reply.andExpect(status().isOk()).andExpect(jsonPath("$.answer").value("Follow-up answer [1]"));
+        }
+        db.update("update post set visibility='PRIVATE' where post_id=?",id);
+        mvc.perform(post(root+"ask").header(auth,reader.bearer).contentType("application/json").content(request))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sources").isEmpty());
+        db.update("update post set visibility='PUBLIC',row_version=row_version+1 where post_id=?",id);
+        mvc.perform(post(root+"search").header(auth,reader.bearer).contentType("application/json").content(request))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(put("/api/me/saved/"+id).header(auth,reader.bearer)).andExpect(status().isOk());
+        mvc.perform(get(root+"recommendations").header(auth,reader.bearer))
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].postTitle").value("noise"));
+    }
 
     @Test void coverPreviewRequiresSeparateAcceptance() throws Exception {
         var owner=register(false);

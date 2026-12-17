@@ -136,3 +136,16 @@ CREATE TABLE cover_jobs (
 );
 CREATE INDEX cover_jobs_pending ON cover_jobs(created_at) WHERE state='QUEUED';
 CREATE INDEX cover_jobs_post ON cover_jobs(post_id,user_id,created_at DESC);
+
+--changeset blogapp:009 dbms:postgresql
+CREATE TABLE article_embeddings (
+    post_id integer REFERENCES post(post_id) ON DELETE CASCADE,
+    post_version bigint NOT NULL,
+    model varchar(255) NOT NULL,
+    part integer NOT NULL,
+    embedding real[] NOT NULL CHECK (cardinality(embedding) BETWEEN 1 AND 4096),
+    PRIMARY KEY(post_id,part)
+);
+CREATE INDEX post_discovery_text ON post USING gin
+    (to_tsvector('english',post_title || ' ' || coalesce(post_content,'')))
+    WHERE status='PUBLISHED' AND visibility='PUBLIC';
