@@ -128,6 +128,21 @@ public class DiscoveryStore {
         return sources(sql,params);
     }
 
+    public List<Source> related(int id) {
+        String sql="""
+                with original as (select post_id,category_id,user_id,post_title from post
+                    where post_id=:id and status='PUBLISHED' and visibility='PUBLIC')
+                select %s,left(p.post_content,300) as excerpt
+                from post p cross join original o
+                where p.post_id<>o.post_id and %s and
+                    (p.category_id=o.category_id or p.user_id=o.user_id)
+                order by (p.category_id=o.category_id) desc nulls last,
+                    ts_rank(to_tsvector('english',p.post_title),plainto_tsquery('english',o.post_title)) desc,
+                    p.post_id desc limit 4
+                """.formatted(FIELDS,VISIBLE);
+        return sources(sql,Map.of("reader",Ownership.current().getId(),"id",id));
+    }
+
     public List<Source> recommend() {
         return sources("""
                 with favorites as (

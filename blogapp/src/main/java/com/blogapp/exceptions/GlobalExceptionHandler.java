@@ -18,6 +18,12 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(new ApiError(400, "Validation failed", false, errors));
     }
 
+    @ExceptionHandler(AiProviderException.class)
+    ResponseEntity<ApiError> provider(AiProviderException ex) {
+        return ResponseEntity.status(ex.status()).body(new ApiError(ex.status().value(),
+                ex.getMessage(),false,Map.of()));
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> handle(Exception ex) {
         int status = switch (ex) {

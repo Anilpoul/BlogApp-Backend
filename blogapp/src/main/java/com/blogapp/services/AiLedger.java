@@ -39,7 +39,7 @@ public class AiLedger {
                 select count(*) from ai_requests where user_id=?
                 and created_at >= date_trunc('day', now(), 'UTC')
                 """, Integer.class, user);
-        return Math.max(0, settings.getDailyLimit()-used);
+        return Math.max(0, settings.limitFor(user)-used);
     }
 
     @Transactional(readOnly = true)
@@ -84,7 +84,12 @@ public class AiLedger {
 
     @Transactional
     public void fail(int user, UUID id) {
-        db.update("update ai_requests set state='FAILED' where user_id=? and request_id=? and state='RESERVED'",user,id);
+        fail(user,id,0);
+    }
+
+    @Transactional
+    public void fail(int user, UUID id, int tokens) {
+        db.update("update ai_requests set state='FAILED',tokens=? where user_id=? and request_id=? and state='RESERVED'",tokens,user,id);
     }
 
     @Scheduled(fixedDelay = 3600000)

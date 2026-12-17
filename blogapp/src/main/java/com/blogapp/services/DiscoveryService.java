@@ -36,6 +36,10 @@ public class DiscoveryService {
         store.store(article,embeddings.model(),vectors);
     }
 
+    public List<DiscoveryResult> related(int id) {
+        return store.related(id).stream().map(mapper::discovery).toList();
+    }
+
     public List<DiscoveryResult> recommendations() {
         return store.recommend().stream().map(mapper::discovery).toList();
     }

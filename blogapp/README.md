@@ -8,4 +8,4 @@ Java 21, Spring Boot 3.5.15 and PostgreSQL. Run from this Maven directory. See [
 - [AI integration boundaries](docs/AI_INTEGRATION.md)
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md) and [current progress](docs/PROGRESS.md)
 
-This increment covers authentication, blog CRUD, image storage and admin dashboard data. AI and event infrastructure are planned. No AI credentials are required.
+InkMind includes publishing, image storage, reader preferences, discovery and an optional Spring AI writing assistant. Ordinary blogging works without an AI credential. See the [backend OpenAI configuration and Postman checks](docs/AI_INTEGRATION.md).

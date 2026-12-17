@@ -1,0 +1,75 @@
+{
+  "info": {
+    "name": "InkMind backend AI checks",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Set blogJwt in your private local environment. The API key belongs exclusively to the Java process. Generation is skipped unless allowBillable is true."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{blogJwt}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "allowBillable",
+      "value": "false"
+    },
+    {
+      "key": "requestId",
+      "value": "86fcdc06-10c0-4920-aebd-98b69746734b"
+    }
+  ],
+  "item": [
+    {
+      "name": "Local status",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/ai/status"
+      }
+    },
+    {
+      "name": "Administrator model access check",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/ai/connectivity"
+      }
+    },
+    {
+      "name": "Generate outline (explicit opt-in)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.variables.get('allowBillable') !== 'true') { pm.execution.skipRequest(); }"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/ai/writing",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"requestId\": \"{{requestId}}\",\n  \"task\": \"OUTLINE\",\n  \"brief\": \"How to test a Spring Boot REST API\",\n  \"consent\": true\n}"
+        }
+      }
+    }
+  ]
+}

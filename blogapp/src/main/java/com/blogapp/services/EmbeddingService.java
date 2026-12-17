@@ -16,6 +16,7 @@ import java.util.*;
 @RequiredArgsConstructor
 public class EmbeddingService {
     private final AiSettings config;
+    private final OpenAiProvider provider;
     private final AiLedger ledger;
     private final ObjectMapper json;
 
@@ -40,7 +41,7 @@ public class EmbeddingService {
 
     public float[][] embed(UUID id,boolean consent,String operation,String context,List<String> texts) {
         if (!consent || id==null) throw new IllegalArgumentException();
-        if (!config.embeddingsEnabled()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        if (!provider.available() || !config.embeddingsEnabled()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         int user=Ownership.current().getId();
         String input;
         try {
@@ -51,8 +52,8 @@ public class EmbeddingService {
         var reservation=ledger.reserve(user,id,operation,input);
         try {
             if (!reservation.fresh()) return json.readValue(reservation.result(),float[][].class);
-            var result=WritingAssistant.client().baseUrl(config.getBaseUrl()).build().post()
-                    .uri("/v1/embeddings").headers(h->h.setBearerAuth(WritingAssistant.key(config)))
+            var result=provider.rest().post()
+                    .uri("/v1/embeddings")
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of("model",model(),"input",texts,"encoding_format","float"))
                     .retrieve().body(Response.class);
@@ -70,7 +71,7 @@ public class EmbeddingService {
             return vectors;
         } catch (RuntimeException | JsonProcessingException ex) {
             if (reservation.fresh()) ledger.fail(user,id);
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY);
+            throw com.blogapp.exceptions.AiProviderException.sanitized(ex);
         }
     }
 }

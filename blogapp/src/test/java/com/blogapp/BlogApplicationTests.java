@@ -34,9 +34,31 @@ class BlogApplicationTests {
     @org.springframework.test.context.DynamicPropertySource
     static void localOnly(org.springframework.test.context.DynamicPropertyRegistry props) throws Exception {
         server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        server.createContext("/v1/models/gpt-5.4-mini", exchange -> {
+            byte[] bytes = new ObjectMapper().writeValueAsBytes(Map.of("id","gpt-5.4-mini","object","model"));
+            exchange.getResponseHeaders().add("Content-Type","application/json");
+            exchange.sendResponseHeaders(200,bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
         server.createContext("/v1/chat/completions", exchange -> {
             modelCalls.incrementAndGet();
             String prompt=new String(exchange.getRequestBody().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+            var wire=new ObjectMapper().readTree(prompt);
+            if (!wire.has("max_completion_tokens") || wire.has("max_tokens") ||
+                    !"none".equals(wire.path("reasoning_effort").asText()) ||
+                    wire.path("temperature").asDouble()!=0.4) {
+                exchange.sendResponseHeaders(400,-1);
+                exchange.close();
+                return;
+            }
+            if (prompt.contains("MOCK_UNAUTHORIZED") || prompt.contains("MOCK_BUSY")) {
+                byte[] message="upstream information omitted".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(prompt.contains("MOCK_BUSY") ? 429 : 401,message.length);
+                exchange.getResponseBody().write(message);
+                exchange.close();
+                return;
+            }
             String answer=prompt.contains("provided excerpts") ? "Explanation [1]" : "Proposed title";
             if (prompt.contains("invalid citation")) answer="Bad reference [9]";
             if (prompt.contains("follow-up example")) answer="Follow-up answer [1]";
@@ -51,7 +73,13 @@ class BlogApplicationTests {
             exchange.close();
         });
         server.createContext("/v1/images/generations", exchange -> {
-            exchange.getRequestBody().readAllBytes();
+            var payload=new ObjectMapper().readTree(exchange.getRequestBody());
+            if (payload.has("response_format") || !"png".equals(payload.path("output_format").asText())
+                    || !payload.path("prompt").asText().contains("Article: Draft")) {
+                exchange.sendResponseHeaders(400,-1);
+                exchange.close();
+                return;
+            }
             var out = new java.io.ByteArrayOutputStream();
             javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2,2,1),"png",out);
             byte[] response = new ObjectMapper().writeValueAsBytes(Map.of("data",List.of(Map.of("b64_json",out.toByteArray()))));
@@ -74,12 +102,14 @@ class BlogApplicationTests {
             exchange.getResponseBody().write(response);
             exchange.close();
         });
+        props.add("app.ai.model",()->"gpt-5.4-mini");
+        props.add("app.ai.temperature",()->0.4);
         props.add("app.ai.embedding-model",()->"test-vectors");
         props.add("app.ai.image-model",()->"stub-image");
         props.add("app.cover-delay-ms",()->3600000);
         server.start();
         props.add("app.ai.base-url",()->"http://127.0.0.1:"+server.getAddress().getPort());
-        props.add("app.ai.api-key",()->"stub");
+        props.add("OPEN_API_KEY",()->"");
         props.add("app.ai.enabled",()->true);
         props.add("app.ai.daily-limit",()->2);
     }
@@ -87,6 +117,37 @@ class BlogApplicationTests {
     @org.junit.jupiter.api.AfterAll
     static void stopStub() {
         if (server != null) server.stop(0);
+    }
+
+    @Test void probeRequiresAdministratorAndDoesNotGenerate() throws Exception {
+        var member=register(false);
+        var admin=register(true);
+        int before=modelCalls.get();
+        String url="/api/ai/connectivity";
+        mvc.perform(get(url)).andExpect(status().isUnauthorized());
+        mvc.perform(get(url).header("Authorization",member.bearer)).andExpect(status().isForbidden());
+        mvc.perform(get(url).header("Authorization",admin.bearer)).andExpect(status().isNoContent());
+        assertEquals(before,modelCalls.get());
+        mvc.perform(get("/api/ai/status").header("Authorization",admin.bearer))
+                .andExpect(jsonPath("$.history").isEmpty()).andExpect(jsonPath("$.remaining").value(2));
+    }
+
+    @Test void providerErrorsStaySeparateFromApplicationAuthentication() throws Exception {
+        var user=register(false);
+        int before=modelCalls.get();
+        for (int code:List.of(401,429)) {
+            String body=json.writeValueAsString(Map.of("requestId",UUID.randomUUID(),"consent",true,
+                    "task","DRAFT","brief",code==401 ? "MOCK_UNAUTHORIZED" : "MOCK_BUSY"));
+            mvc.perform(post("/api/ai/writing").contentType("application/json").content(body))
+                    .andExpect(status().isUnauthorized());
+            mvc.perform(post("/api/ai/writing").header("Authorization",user.bearer).contentType("application/json")
+                    .content(body)).andExpect(status().is(code==401 ? 502 : 429))
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("AI provider")))
+                    .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("upstream information"))));
+        }
+        assertEquals(before+2,modelCalls.get());
+        mvc.perform(get("/api/ai/status").header("Authorization",user.bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.history[0].state").value("FAILED"));
     }
 
     @Test void suggestionsRequireConsentAndReserveOnlyOnce() throws Exception {
@@ -295,6 +356,9 @@ class BlogApplicationTests {
                         .andExpect(status().is(title.equals("HiddenStory")?404:204));
             }
         }
+        mvc.perform(get(root+"articles/"+id+"/related")).andExpect(status().isUnauthorized());
+        mvc.perform(get(root+"articles/"+id+"/related").header(auth,reader.bearer))
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].postTitle").value("noise"));
         mvc.perform(get(root+"recommendations")).andExpect(status().isUnauthorized());
         mvc.perform(get(root+"recommendations").header(auth,reader.bearer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
@@ -343,7 +407,7 @@ class BlogApplicationTests {
         int id=json.readTree(result.getResponse().getContentAsString()).get("postId").asInt();
         String url="/api/ai/covers/"+id;
         UUID key=UUID.randomUUID();
-        String request=json.writeValueAsString(Map.of("requestId",key,"consent",true,"brief","Mountains"));
+        String request=json.writeValueAsString(Map.of("requestId",key,"consent",true,"brief","Mountains","includeArticle",true));
         mvc.perform(get(url)).andExpect(status().isUnauthorized());
         mvc.perform(post(url).header(auth,other.bearer).contentType("application/json").content(request))
                 .andExpect(status().isForbidden());

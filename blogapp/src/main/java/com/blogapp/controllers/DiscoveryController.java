@@ -21,6 +21,11 @@ public class DiscoveryController {
         discovery.index(id,request);
     }
 
+    @GetMapping("/articles/{id}/related")
+    public List<DiscoveryResult> related(@PathVariable int id) {
+        return discovery.related(id);
+    }
+
     @GetMapping("/recommendations")
     public List<DiscoveryResult> recommendations() {
         return discovery.recommendations();

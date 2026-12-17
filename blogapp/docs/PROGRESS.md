@@ -70,3 +70,7 @@ Migration 008 queues cover jobs for saved posts. APP_AI_IMAGEMODEL enables gener
 ## 2026-12-17 - Add personalized discovery, hybrid search and article chat with verified citation numbers
 
 Migration 009 stores opt-in article vectors. All 15 tests passed with Java 21, clean and populated PostgreSQL and a local HTTP stub. Isolated pgvector SQL and the native array fallback passed. Provider relevance was not tested. See AI_INTEGRATION.md for configuration. Next is Phase 8 reading sessions and author analytics.
+
+## 2026-12-17 - Connect InkMind to OpenAI with explicit author review and request safeguards
+
+Use OPEN_API_KEY in IntelliJ. Spring Boot 3.5.15 and Spring AI 1.1.8 ChatClient passed Java 21 dependency resolution and compilation. Added opt-in article context for cover jobs in migration 010, an admin model metadata probe, related articles and writing policy checks. All 23 tests passed on isolated PostgreSQL including populated migration, disabled startup, mock errors, permissions and idempotency. See AI_INTEGRATION.md and InkMind.postman_collection.json. No live provider calls or deployment.

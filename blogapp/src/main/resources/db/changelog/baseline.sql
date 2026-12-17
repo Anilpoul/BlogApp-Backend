@@ -149,3 +149,6 @@ CREATE TABLE article_embeddings (
 CREATE INDEX post_discovery_text ON post USING gin
     (to_tsvector('english',post_title || ' ' || coalesce(post_content,'')))
     WHERE status='PUBLISHED' AND visibility='PUBLIC';
+
+--changeset blogapp:010 dbms:postgresql
+ALTER TABLE cover_jobs ADD COLUMN include_article boolean NOT NULL DEFAULT false;

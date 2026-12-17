@@ -21,10 +21,11 @@ public class CoverJobs {
     private final PostRepo posts;
     private final AiLedger ledger;
     private final AiSettings config;
+    private final OpenAiProvider provider;
     private final PostService service;
 
     public record Request(@NotNull UUID requestId, @AssertTrue boolean consent,
-                          @NotBlank @Size(max=800) String brief) {
+                          @NotNull @Size(max=800) String brief, boolean includeArticle) {
         @Override public String toString() { return "CoverRequest[redacted]"; }
     }
     public record Job(UUID id, String state, Instant expiresAt) {}
@@ -38,14 +39,15 @@ public class CoverJobs {
     @Transactional
     public Job queue(int postId, Request request) {
         var post = owned(postId);
-        if (!config.isEnabled() || config.getImageModel()==null || config.getImageModel().isBlank())
+        if (!request.includeArticle() && request.brief().isBlank()) throw new IllegalArgumentException();
+        if (!provider.available() || config.getImageModel()==null || config.getImageModel().isBlank())
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         int user = Ownership.current().getId();
-        if (ledger.reserve(user,request.requestId(),"IMAGE",postId+":"+request.brief()).fresh()) {
+        if (ledger.reserve(user,request.requestId(),"IMAGE",postId+":"+request.includeArticle()+":"+request.brief()).fresh()) {
             db.update("""
-                    insert into cover_jobs(user_id,request_id,post_id,post_version,state,brief)
-                    values(?,?,?,?,'QUEUED',?)
-                    """,user,request.requestId(),postId,post.getRowVersion(),request.brief());
+                    insert into cover_jobs(user_id,request_id,post_id,post_version,state,brief,include_article)
+                    values(?,?,?,?,'QUEUED',?,?)
+                    """,user,request.requestId(),postId,post.getRowVersion(),request.brief(),request.includeArticle());
         }
         return find(user,postId,request.requestId()).orElseThrow(()->new ResponseStatusException(HttpStatus.GONE));
     }
