@@ -119,3 +119,20 @@ CREATE TABLE ai_requests (
     PRIMARY KEY(user_id,request_id)
 );
 CREATE INDEX ai_requests_daily ON ai_requests(user_id,created_at DESC);
+
+--changeset blogapp:008 dbms:postgresql
+CREATE TABLE cover_jobs (
+    user_id integer NOT NULL,
+    request_id uuid NOT NULL,
+    post_id integer NOT NULL REFERENCES post(post_id) ON DELETE CASCADE,
+    post_version bigint NOT NULL,
+    state varchar(16) NOT NULL CHECK (state IN ('QUEUED','WORKING','READY','FAILED','ATTACHED','EXPIRED')),
+    brief varchar(800),
+    preview bytea,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL DEFAULT now()+interval '1 hour',
+    PRIMARY KEY(user_id,request_id),
+    FOREIGN KEY(user_id,request_id) REFERENCES ai_requests(user_id,request_id) ON DELETE CASCADE
+);
+CREATE INDEX cover_jobs_pending ON cover_jobs(created_at) WHERE state='QUEUED';
+CREATE INDEX cover_jobs_post ON cover_jobs(post_id,user_id,created_at DESC);

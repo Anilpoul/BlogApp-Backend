@@ -47,6 +47,18 @@ class BlogApplicationTests {
             exchange.getResponseBody().write(bytes);
             exchange.close();
         });
+        server.createContext("/v1/images/generations", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            var out = new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2,2,1),"png",out);
+            byte[] response = new ObjectMapper().writeValueAsBytes(Map.of("data",List.of(Map.of("b64_json",out.toByteArray()))));
+            exchange.getResponseHeaders().add("Content-Type","application/json");
+            exchange.sendResponseHeaders(200,response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+        props.add("app.ai.image-model",()->"stub-image");
+        props.add("app.cover-delay-ms",()->3600000);
         server.start();
         props.add("app.ai.base-url",()->"http://127.0.0.1:"+server.getAddress().getPort());
         props.add("app.ai.api-key",()->"stub");
@@ -233,6 +245,41 @@ class BlogApplicationTests {
     }
 
     @Autowired com.blogapp.services.PublicationHistory history;
+
+    @Autowired com.blogapp.services.CoverWorker worker;
+
+    @Test void coverPreviewRequiresSeparateAcceptance() throws Exception {
+        var owner=register(false);
+        var admin=register(true);
+        var other=register(false);
+        int cat=db.queryForObject("insert into categories(title) values ('Covers') returning category_id",Integer.class);
+        String auth="Authorization";
+        var result=mvc.perform(post("/api/user/"+owner.id+"/category/"+cat+"/posts").header(auth,owner.bearer)
+                .param("postTitle","Cover").param("content","Draft").param("status","DRAFT"))
+                .andExpect(status().isCreated()).andReturn();
+        int id=json.readTree(result.getResponse().getContentAsString()).get("postId").asInt();
+        String url="/api/ai/covers/"+id;
+        UUID key=UUID.randomUUID();
+        String request=json.writeValueAsString(Map.of("requestId",key,"consent",true,"brief","Mountains"));
+        mvc.perform(get(url)).andExpect(status().isUnauthorized());
+        mvc.perform(post(url).header(auth,other.bearer).contentType("application/json").content(request))
+                .andExpect(status().isForbidden());
+        for (int i=0;i<2;i++) mvc.perform(post(url).header(auth,owner.bearer).contentType("application/json")
+                .content(request)).andExpect(status().isAccepted()).andExpect(jsonPath("$.state").value("QUEUED"));
+        worker.process();
+        String preview=url+"/"+key+"/preview";
+        mvc.perform(get(preview).header(auth,admin.bearer)).andExpect(status().isNotFound());
+        mvc.perform(get(preview).header(auth,owner.bearer)).andExpect(status().isOk()).andExpect(content().contentType("image/png"));
+        mvc.perform(get("/api/posts/"+id).header(auth,owner.bearer)).andExpect(jsonPath("$.imageName").value("default.png"));
+        mvc.perform(post(url+"/"+key+"/attach").header(auth,owner.bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.imageName").value(org.hamcrest.Matchers.not("default.png")));
+        mvc.perform(get(preview).header(auth,owner.bearer)).andExpect(status().isNotFound());
+        mvc.perform(post(url).header(auth,owner.bearer).contentType("application/json")
+                .content(request.replace(key.toString(),UUID.randomUUID().toString()))).andExpect(status().isAccepted());
+        db.update("update cover_jobs set expires_at=now() where post_id=?",id);
+        worker.process();
+        mvc.perform(get(url).header(auth,owner.bearer)).andExpect(jsonPath("$[0].state").value("EXPIRED"));
+    }
 
     @Test void schedulingAndRevisionOwnership() throws Exception {
         var owner = register(false);
